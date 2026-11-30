@@ -51,7 +51,21 @@ export const auth = betterAuth({
     // baseUrl: set over BETTER_AUTH_URL,
     rateLimit: {
         window: 10, // time window in seconds
-        max: 1000 // max requests in the window
+        max: 1000, // max requests in the window
+        customRules: {
+            /**
+             * By default, the /sign-in/email path is "limited to 3 requests within 10 second"
+             * (https://better-auth.com/docs/concepts/rate-limit). This can be a problem if
+             * an entire class tries to log in at the same time using email / password login
+             * (e.g. for an exam). This custom rule increases that limit to 50 requests within 10
+             * seconds by default and adds an optional SIGN_IN_RATE_LIMIT_MAX env var to override
+             * it externally.
+             */
+            '/sign-in/email': {
+                window: 10,
+                max: Number.parseInt(process.env.SIGN_IN_RATE_LIMIT_MAX || '', 10) || 50
+            }
+        }
     },
     user: {
         additionalFields: {

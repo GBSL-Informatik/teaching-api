@@ -56,6 +56,7 @@ yarn run dev
 | `SENTRY_DSN`                | `prod` | Error Tracking: Sentry DSN.                                                                                                                                                                     |                                                     |
 | `SENTRY_AUTH_TOKEN`         | `prod` | Error Tracking: Auth token for uploading sourcemaps to sentry. Get it by configuring your app with `npx @sentry/wizard@latest -i sourcemaps`.                                                   |                                                     |
 | `SENTRY_TRACES_SAMPLE_RATE` | `prod` | Sampling rate for Sentry traces.                                                                                                                                                                | `0.1` (default)                                     |
+| `SIGN_IN_RATE_LIMIT_MAX`    |        | Max. email/password sign-in requests per 10s per client IP (better-auth default: 3). Raise it when whole classes sign in behind one NAT IP.                                                     | `50` (default)                                      |
 
 \* When using MSAL Auth, log in and get your id from https://developer.microsoft.com/en-us/graph/graph-explorer.<br/>
 
