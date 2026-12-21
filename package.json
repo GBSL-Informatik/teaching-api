@@ -21,7 +21,7 @@
     "db:recreate": "yarn run db:reset && yarn run db:migrate && yarn run db:seed",
     "test": "vitest run",
     "test:watch": "vitest",
-    "sentry:sourcemaps": "sentry-cli sourcemaps inject --org $SENTRY_ORG --project $SENTRY_PROJECT ./dist && sentry-cli sourcemaps upload --org $SENTRY_ORG --project $SENTRY_PROJECT ./dist"
+    "sentry:sourcemaps": "sentry sourcemaps upload $SENTRY_ORG/$SENTRY_PROJECT ./dist"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -39,7 +39,7 @@
     "winston": "^3.19.0"
   },
   "devDependencies": {
-    "@sentry/cli": "^3.8.4",
+    "@sentry/cli": "^4.9.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/js-yaml": "^4.0.9",

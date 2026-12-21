@@ -856,64 +856,19 @@
     oxc-parser "^0.152.0"
     sentry "^0.50.0"
 
-"@sentry/cli-darwin@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-darwin/-/cli-darwin-3.8.4.tgz#3abb6f8ef45bba10c7c39f05e107936dbb513a9e"
-  integrity sha512-qY+bgWa85aCHrQrxMgG+V/N4jq1OZmKZ93Ht2HeSx3ph3THmCZA4IfP68wV/sKyzy2tfTcVjWavaDnkWoPmcdQ==
-
-"@sentry/cli-linux-arm64@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-linux-arm64/-/cli-linux-arm64-3.8.4.tgz#395764dd6183fc737d78146b1b22b5d30d202b69"
-  integrity sha512-RnAIpZsVbzMbCMTls6HllE/16SctjRrrUqDmPePTyyvOFI46yMWK5Y62FlsWk6k9LHTCvrHeY34F7xCUyvOS7w==
-
-"@sentry/cli-linux-arm@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-linux-arm/-/cli-linux-arm-3.8.4.tgz#409e7d936a23f415bb2fdc0a32b326cbf692353a"
-  integrity sha512-9dT3chlDN0Phcej67JCk0UtazAC63gVhRXfjQq9egyLDNGojTxf5TNzCTTPzONYeWplTG0i/GAUQ8S+/RkezQQ==
-
-"@sentry/cli-linux-i686@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-linux-i686/-/cli-linux-i686-3.8.4.tgz#75ab6ad5cd9b46cdd29b74dd3311c0a0f38301f8"
-  integrity sha512-DpyT8V5iyhShGxx5WSbceTfSS0C8mhKC4ZDLn73grwkqTuHFgs3SUwpD6K18cWzfnkxFgn/LojEVRJTzbf6zZw==
-
-"@sentry/cli-linux-x64@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-linux-x64/-/cli-linux-x64-3.8.4.tgz#3988dba8438cdb605631439bd9b97383dbb5fd09"
-  integrity sha512-JDOUSjVLOJ5UtL02K8B9/QxP3xLFxdzHEXiykqGipa3k49ruWqDzHsQHOXfoCtyS9+WyqmBUYR1004p9dlEUFg==
-
-"@sentry/cli-win32-arm64@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-win32-arm64/-/cli-win32-arm64-3.8.4.tgz#8efc9b2591053d996ceca74c1a4fc459560f421b"
-  integrity sha512-d3ByzBqYo1PUp3fE3KkCU2+qYbKiZ8sqFq/mMbn1h4i4tGHssAx5OgPpLCsz5/TVBa6azqXqEJjqRqHDPYayzg==
-
-"@sentry/cli-win32-i686@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-win32-i686/-/cli-win32-i686-3.8.4.tgz#a0f258feaca8fc0954dd89a78544c2ce144d3d00"
-  integrity sha512-loGLo45B0+Y6VGfdSQYq/L1+NBdm15wy+d4vJD/u3zGTGdeMzoQ/igA1g6a+9ER+UeQ6FmiNNPZhMIMvkaoaEQ==
-
-"@sentry/cli-win32-x64@3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli-win32-x64/-/cli-win32-x64-3.8.4.tgz#f1aee5da131b4c85c57cbcf5ada2e6e8e4f08091"
-  integrity sha512-+i0aPdegVWKa0eJFNQP41YQ6hj8sU7rKi3swzXH14rR1zhOIB2pD2oRWl7FhK/fluCfqyoskvPC4fpILs05fGQ==
-
-"@sentry/cli@^3.8.4":
-  version "3.8.4"
-  resolved "https://registry.yarnpkg.com/@sentry/cli/-/cli-3.8.4.tgz#1c947379653d9389cbd7fbe76fe6064aa2bd9548"
-  integrity sha512-fKA79pWpN+okwFlfIaQPEAtCz/3UbW7YSYZ8ECB4M8Kf6gbt+jTe2HI/1oa+5tSkL5MZ7lTdpnSQFLWTxFR9Og==
+"@sentry/cli-sqlite-wasm@0.8.59":
+  version "0.8.59"
+  resolved "https://registry.yarnpkg.com/@sentry/cli-sqlite-wasm/-/cli-sqlite-wasm-0.8.59.tgz#724b21ffa3a83bc1c7540a82c97d8380b30654d4"
+  integrity sha512-HIRpw5de8VcIpySK4nhkYCQgyGG6uT4LFaSLjExffzNS9Zpm8HJMQj7wzrgku6Y4J2fWFxGJeEE1TmLWpxWXiw==
   dependencies:
-    progress "^2.0.3"
-    proxy-from-env "^1.1.0"
-    undici "^6.22.0"
-    which "^2.0.2"
+    node-sqlite3-wasm "0.8.59"
+
+"@sentry/cli@^4.9.0":
+  version "4.9.0"
+  resolved "https://registry.yarnpkg.com/@sentry/cli/-/cli-4.9.0.tgz#c226a00c4802311eb58e9541d2fb275f43b7abf9"
+  integrity sha512-MSSV7nyi+/Nl6oE6ZVMidqoDGmN0Zvi+wsNs+n9vimboSQciAzjoIWx6BehoMdOlqBXV0H1WCBwZJaCQxo57RQ==
   optionalDependencies:
-    "@sentry/cli-darwin" "3.8.4"
-    "@sentry/cli-linux-arm" "3.8.4"
-    "@sentry/cli-linux-arm64" "3.8.4"
-    "@sentry/cli-linux-i686" "3.8.4"
-    "@sentry/cli-linux-x64" "3.8.4"
-    "@sentry/cli-win32-arm64" "3.8.4"
-    "@sentry/cli-win32-i686" "3.8.4"
-    "@sentry/cli-win32-x64" "3.8.4"
+    "@sentry/cli-sqlite-wasm" "0.8.59"
 
 "@sentry/conventions@^0.38.0":
   version "0.38.0"
@@ -3801,6 +3756,11 @@ node-fetch@2.6.11:
   dependencies:
     whatwg-url "^5.0.0"
 
+node-sqlite3-wasm@0.8.59:
+  version "0.8.59"
+  resolved "https://registry.yarnpkg.com/node-sqlite3-wasm/-/node-sqlite3-wasm-0.8.59.tgz#05f88ac38c90315cfb45b6971b55d1333bac7b14"
+  integrity sha512-BsVATSCxLzgpdj6Ey6bZ72MzhkXTCPmb9aVCqyptiwRojo/hzCCoXILoU0SiU7av+iiSyLCTLsCrV96yNUf2/w==
+
 nodemon@^3.1.14:
   version "3.1.14"
   resolved "https://registry.yarnpkg.com/nodemon/-/nodemon-3.1.14.tgz#8487ca379c515301d221ec007f27f24ecafa2b51"
@@ -4270,7 +4230,7 @@ process-nextick-args@~2.0.0:
   resolved "https://registry.yarnpkg.com/process-nextick-args/-/process-nextick-args-2.0.1.tgz#7820d9b16120cc55ca9ae7792680ae7dba6d7fe2"
   integrity sha512-3ouUOpQhtgrbOa17J7+uxOTpITYWaGP7/AhoR3+A+/1e9skrzelGi/dXzEYyvbxubEF6Wn2ypscTKiKJFFn1ag==
 
-progress@2.0.3, progress@^2.0.3:
+progress@2.0.3:
   version "2.0.3"
   resolved "https://registry.yarnpkg.com/progress/-/progress-2.0.3.tgz#7e8cf8d8f5b8f239c1bc68beb4eb78567d572ef8"
   integrity sha512-7PiHtLll5LdnKIMw100I+8xJXR5gW2QwWYkT6iJva0bXitZKa/XMrSbdmg3r2Xnaidz9Qumd0VPaMrZlF9V9sA==
@@ -4299,11 +4259,6 @@ proxy-addr@^2.0.8, proxy-addr@~2.0.7:
   dependencies:
     forwarded "0.2.0"
     ipaddr.js "1.9.1"
-
-proxy-from-env@^1.1.0:
-  version "1.1.0"
-  resolved "https://registry.yarnpkg.com/proxy-from-env/-/proxy-from-env-1.1.0.tgz#e102f16ca355424865755d2c9e8ea4f24d58c3e2"
-  integrity sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==
 
 pstree.remy@^1.1.8:
   version "1.1.8"
@@ -5225,11 +5180,6 @@ undici-types@~8.9.0:
   resolved "https://registry.yarnpkg.com/undici-types/-/undici-types-8.9.0.tgz#e240d97c8b5d85e5347ce73d25865c7906c1ec9f"
   integrity sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==
 
-undici@^6.22.0:
-  version "6.29.2"
-  resolved "https://registry.yarnpkg.com/undici/-/undici-6.29.2.tgz#231467f3c8053147ed486b9724b28f142528fad2"
-  integrity sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==
-
 unique-string@^2.0.0:
   version "2.0.0"
   resolved "https://registry.yarnpkg.com/unique-string/-/unique-string-2.0.0.tgz#39c6451f81afb2749de2b233e3f7c5e8843bd89d"
@@ -5331,7 +5281,7 @@ whatwg-url@^5.0.0:
     tr46 "~0.0.3"
     webidl-conversions "^3.0.0"
 
-which@^2.0.1, which@^2.0.2:
+which@^2.0.1:
   version "2.0.2"
   resolved "https://registry.yarnpkg.com/which/-/which-2.0.2.tgz#7c6a8dd0a636a0327e10b59c9286eee93f3f51b1"
   integrity sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==
