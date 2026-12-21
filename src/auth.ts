@@ -1,10 +1,11 @@
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { admin } from 'better-auth/plugins/admin';
 import { adminAc, userAc } from 'better-auth/plugins/admin/access';
 import { oneTimeToken } from 'better-auth/plugins/one-time-token';
 import type { GithubProfile, MicrosoftEntraIDProfile } from 'better-auth/social-providers';
+import { canManageUserPassword } from './auth/credentialAccess.js';
 import { teacher } from './auth/permissions.js';
 import { getNameFromEmail } from './helpers/email.js';
 import User from './models/User.js';
@@ -149,6 +150,26 @@ export const auth = betterAuth({
         database: { generateId: false, useNumberId: false }
     },
     hooks: {
+        before: createAuthMiddleware(async (ctx) => {
+            if (ctx.path !== '/admin/set-user-password') {
+                return;
+            }
+            /**
+             * the admin plugin lets every admin role (teachers included) set the password of any user.
+             * Restrict it to the users the actor may manage.
+             */
+            const session = await getSessionFromCtx(ctx);
+            if (!session) {
+                // the admin plugin rejects requests without a session
+                return;
+            }
+            const userId = ctx.body?.userId as string | undefined;
+            if (!userId || !(await canManageUserPassword(session.user, userId))) {
+                throw new APIError('FORBIDDEN', {
+                    message: 'not allowed to manage the password of this user'
+                });
+            }
+        }),
         after: createAuthMiddleware(async (ctx) => {
             const userId = ctx.body?.userId as string | undefined;
             switch (ctx.path) {
@@ -158,8 +179,10 @@ export const auth = betterAuth({
                     if (userId) {
                         const user = await User.findModel(userId);
                         if (user) {
+                            // notify the actor too: teachers are not in the admin room
+                            const actorId = (await getSessionFromCtx(ctx))?.user.id;
                             notify({
-                                to: [user.id, IoRoom.ADMIN],
+                                to: actorId ? [user.id, actorId, IoRoom.ADMIN] : [user.id, IoRoom.ADMIN],
                                 event: IoEvent.CHANGED_RECORD,
                                 message: {
                                     type: RecordType.User,

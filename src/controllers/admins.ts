@@ -2,6 +2,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { RequestHandler } from 'express';
 import { Prisma } from '../../prisma/generated/client.js';
 import { auth } from '../auth.js';
+import { canManageUserPassword } from '../auth/credentialAccess.js';
 import User, { hasElevatedAccess, Role } from '../models/User.js';
 import prisma from '../prisma.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
@@ -60,8 +61,8 @@ export const linkUserPassword: RequestHandler<{ id: string }, any, { pw: string 
     res,
     next
 ) => {
-    if (!hasElevatedAccess(req.user?.role)) {
-        throw new HTTP403Error('cannot link password to elevated user');
+    if (!(await canManageUserPassword(req.user, req.params.id))) {
+        throw new HTTP403Error('not allowed to manage the password of this user');
     }
     const user = await prisma.user.findUnique({
         where: { id: req.params.id },
@@ -93,12 +94,13 @@ export const linkUserPassword: RequestHandler<{ id: string }, any, { pw: string 
         });
         throw new HTTP403Error('could not set password');
     }
+    // notifications are sent by the better-auth after-hook of /admin/set-user-password
     res.status(201).send();
 };
 
 export const revokeUserPassword: RequestHandler<{ id: string }> = async (req, res, next) => {
-    if (!hasElevatedAccess(req.user?.role)) {
-        throw new HTTP403Error('cannot revoke password from elevated user');
+    if (!(await canManageUserPassword(req.user, req.params.id))) {
+        throw new HTTP403Error('not allowed to manage the password of this user');
     }
     const user = await prisma.user.findUnique({
         where: { id: req.params.id },
