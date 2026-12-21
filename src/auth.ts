@@ -5,7 +5,6 @@ import { admin } from 'better-auth/plugins/admin';
 import { adminAc, userAc } from 'better-auth/plugins/admin/access';
 import { oneTimeToken } from 'better-auth/plugins/one-time-token';
 import type { GithubProfile, MicrosoftEntraIDProfile } from 'better-auth/social-providers';
-import { canManageUserPassword } from './auth/credentialAccess.js';
 import { teacher } from './auth/permissions.js';
 import { getNameFromEmail } from './helpers/email.js';
 import User from './models/User.js';
@@ -164,7 +163,7 @@ export const auth = betterAuth({
                 return;
             }
             const userId = ctx.body?.userId as string | undefined;
-            if (!userId || !(await canManageUserPassword(session.user, userId))) {
+            if (!userId || !(await User.canManagePassword(session.user, userId))) {
                 throw new APIError('FORBIDDEN', {
                     message: 'not allowed to manage the password of this user'
                 });

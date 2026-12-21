@@ -2,12 +2,12 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { RequestHandler } from 'express';
 import { Prisma } from '../../prisma/generated/client.js';
 import { auth } from '../auth.js';
-import { canManageUserPassword } from '../auth/credentialAccess.js';
 import User, { hasElevatedAccess, Role } from '../models/User.js';
 import prisma from '../prisma.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';
 import { HTTP403Error } from '../utils/errors/Errors.js';
+import Logger from '../utils/logger.js';
 
 export const createAllowedAction: RequestHandler<any, any, Prisma.AllowedActionCreateInput> = async (
     req,
@@ -61,7 +61,7 @@ export const linkUserPassword: RequestHandler<{ id: string }, any, { pw: string 
     res,
     next
 ) => {
-    if (!(await canManageUserPassword(req.user, req.params.id))) {
+    if (!(await User.canManagePassword(req.user, req.params.id))) {
         throw new HTTP403Error('not allowed to manage the password of this user');
     }
     const user = await prisma.user.findUnique({
@@ -81,14 +81,20 @@ export const linkUserPassword: RequestHandler<{ id: string }, any, { pw: string 
             user: { connect: { id: user.id } }
         }
     });
-    const data = await auth.api.setUserPassword({
-        body: {
-            newPassword: req.body.pw, // required
-            userId: user.id // required
-        },
-        headers: fromNodeHeaders(req.headers)
-    });
-    if (!data.status) {
+    const passwordSet = await auth.api
+        .setUserPassword({
+            body: {
+                newPassword: req.body.pw, // required
+                userId: user.id // required
+            },
+            headers: fromNodeHeaders(req.headers)
+        })
+        .then((data) => data.status)
+        .catch((error) => {
+            Logger.warn(`could not set password of user ${user.id}: ${error}`);
+            return false;
+        });
+    if (!passwordSet) {
         await prisma.account.delete({
             where: { id: account.id }
         });
@@ -99,7 +105,7 @@ export const linkUserPassword: RequestHandler<{ id: string }, any, { pw: string 
 };
 
 export const revokeUserPassword: RequestHandler<{ id: string }> = async (req, res, next) => {
-    if (!(await canManageUserPassword(req.user, req.params.id))) {
+    if (!(await User.canManagePassword(req.user, req.params.id))) {
         throw new HTTP403Error('not allowed to manage the password of this user');
     }
     const user = await prisma.user.findUnique({
@@ -125,7 +131,8 @@ export const revokeUserPassword: RequestHandler<{ id: string }> = async (req, re
             {
                 event: IoEvent.CHANGED_RECORD,
                 message: { type: RecordType.User, record: updated },
-                to: [IoRoom.ADMIN, user.id],
+                // the actor too: teachers are not in the admin room
+                to: [IoRoom.ADMIN, user.id, req.user.id],
                 toSelf: true
             }
         ];
