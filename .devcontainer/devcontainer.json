@@ -42,7 +42,6 @@
 			"extensions": [
 				"Prisma.prisma",
 				"mhutchie.git-graph",
-				"dbaeumer.vscode-eslint",
 				"motivesoft.vscode-uuid-generator",
 				"esbenp.prettier-vscode",
 				"ms-ossdata.vscode-pgsql",
