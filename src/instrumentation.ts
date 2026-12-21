@@ -16,9 +16,22 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
         Logger.error('Invalid Sentry sampling rate', samplingRate);
         samplingRate = 0.1;
     }
+    const networkIdentityKeys = { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] };
     Sentry.init({
         dsn: process.env.SENTRY_DSN,
-        tracesSampleRate: samplingRate
+        tracesSampleRate: samplingRate,
+        // Sentry v11 collects personal data by default. Keep the v10 baseline (sendDefaultPii: false).
+        dataCollection: {
+            userInfo: false,
+            cookies: false,
+            httpHeaders: { request: networkIdentityKeys, response: networkIdentityKeys },
+            httpBodies: [],
+            urlQueryParams: networkIdentityKeys,
+            genAI: { inputs: false, outputs: false },
+            databaseQueryData: false,
+            queues: false,
+            graphQL: { document: false, variables: false }
+        }
     });
     Sentry.addIntegration(Sentry.prismaIntegration());
 }
