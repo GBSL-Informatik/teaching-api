@@ -417,15 +417,6 @@
     debug "4.3.4"
     strip-ansi "6.0.1"
 
-"@prisma/debug@5.0.0":
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/@prisma/debug/-/debug-5.0.0.tgz#cad4e5dd99a214991920f56394dca2f16cbee35b"
-  integrity sha512-3q/M/KqlQ01/HJXifU/zCNOHkoTWu24kGelMF/IBrRxm7njPqTTbwfnT1dh4JK+nuWM5/Dg1Lv00u2c0l7AHxg==
-  dependencies:
-    "@types/debug" "4.1.8"
-    debug "4.3.4"
-    strip-ansi "6.0.1"
-
 "@prisma/debug@7.10.1":
   version "7.10.1"
   resolved "https://registry.yarnpkg.com/@prisma/debug/-/debug-7.10.1.tgz#6ef089971593d98668e762c5810ea335461773e8"
@@ -479,11 +470,6 @@
   resolved "https://registry.yarnpkg.com/@prisma/engines/-/engines-4.16.2.tgz#5ec8dd672c2173d597e469194916ad4826ce2e5f"
   integrity sha512-vx1nxVvN4QeT/cepQce68deh/Turxy5Mr+4L4zClFuK1GlxN3+ivxfuv+ej/gvidWn1cE1uAhW7ALLNlYbRUAw==
 
-"@prisma/engines@5.0.0":
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/@prisma/engines/-/engines-5.0.0.tgz#5249650eabe77c458c90f2be97d8210353c2e22e"
-  integrity sha512-kyT/8fd0OpWmhAU5YnY7eP31brW1q1YrTGoblWrhQJDiN/1K+Z8S1kylcmtjqx5wsUGcP1HBWutayA/jtyt+sg==
-
 "@prisma/engines@7.10.1":
   version "7.10.1"
   resolved "https://registry.yarnpkg.com/@prisma/engines/-/engines-7.10.1.tgz#ed58180bb8b3eeb42bac83e33bec61c54bbdd081"
@@ -517,29 +503,6 @@
     temp-dir "2.0.0"
     tempy "1.0.1"
 
-"@prisma/fetch-engine@5.0.0":
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/@prisma/fetch-engine/-/fetch-engine-5.0.0.tgz#10c788fa5a1dcba1ba7c24a15dc3114ba5de9bd2"
-  integrity sha512-eSzHTE0KcMvM5+O1++eaMuVf4D1zwWHdqjWr6D70skCg37q7RYsuty4GFnlWBuqC4aXwVf06EvIxiJ0SQIIeRw==
-  dependencies:
-    "@prisma/debug" "5.0.0"
-    "@prisma/get-platform" "5.0.0"
-    execa "5.1.1"
-    find-cache-dir "3.3.2"
-    fs-extra "11.1.1"
-    hasha "5.2.2"
-    http-proxy-agent "7.0.0"
-    https-proxy-agent "7.0.0"
-    kleur "4.1.5"
-    node-fetch "2.6.12"
-    p-filter "2.1.0"
-    p-map "4.0.0"
-    p-retry "4.6.2"
-    progress "2.0.3"
-    rimraf "3.0.2"
-    temp-dir "2.0.0"
-    tempy "1.0.1"
-
 "@prisma/fetch-engine@7.10.1":
   version "7.10.1"
   resolved "https://registry.yarnpkg.com/@prisma/fetch-engine/-/fetch-engine-7.10.1.tgz#3100866a89302bc58784c0e8baba97a20b808018"
@@ -555,16 +518,6 @@
   integrity sha512-bMOH7y73Ui7gpQrioFeavMQA+Tf8ksaVf8Nhs9rQNzuSg8SSV6E9baczob0L5KGZTSgYoqnrRxuo03kVJYrnIg==
   dependencies:
     "@prisma/debug" "4.16.2"
-    "@types/cross-spawn" "6.0.2"
-    cross-spawn "7.0.3"
-    kleur "4.1.5"
-
-"@prisma/generator-helper@5.0.0":
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/@prisma/generator-helper/-/generator-helper-5.0.0.tgz#fff162da431b032a5448f167450fb1e12f15dfca"
-  integrity sha512-pufQ1mhoH6WzKNtzL79HZDoW4Ql3Lf8QEKVmBoW8e3Tdb50bxpYBYue5LBqp9vNW1xd1pgZO53cNiRfLX2d4Zg==
-  dependencies:
-    "@prisma/debug" "5.0.0"
     "@types/cross-spawn" "6.0.2"
     cross-spawn "7.0.3"
     kleur "4.1.5"
@@ -599,22 +552,6 @@
     terminal-link "2.1.1"
     ts-pattern "4.3.0"
 
-"@prisma/get-platform@5.0.0":
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/@prisma/get-platform/-/get-platform-5.0.0.tgz#27b00f62bab9e4a0f5eb265b83774aa11f5e07ef"
-  integrity sha512-JT/rz/jaMTggDkd9OIma50si9rPLzSFe7XSrV3mKXwtv9t+rdwx5ZhmKJd+Rz6S1vhn/291k21JLfaxOW6u8KQ==
-  dependencies:
-    "@prisma/debug" "5.0.0"
-    escape-string-regexp "4.0.0"
-    execa "5.1.1"
-    fs-jetpack "5.1.0"
-    kleur "4.1.5"
-    replace-string "3.1.0"
-    strip-ansi "6.0.1"
-    tempy "1.0.1"
-    terminal-link "2.1.1"
-    ts-pattern "4.3.0"
-
 "@prisma/get-platform@7.10.1":
   version "7.10.1"
   resolved "https://registry.yarnpkg.com/@prisma/get-platform/-/get-platform-7.10.1.tgz#536225b4e7b9c6e93678ef45047fb47536dbf767"
@@ -628,55 +565,6 @@
   integrity sha512-k1V0l0Td1732EHpAfi2eySTezyllok9dXb6UQanajkJQzPUGi3vO2z7jdkz67SypFTdmbnyGYxvEvYZdZsMAVA==
   dependencies:
     "@prisma/debug" "7.2.0"
-
-"@prisma/internals@5.0.0":
-  version "5.0.0"
-  resolved "https://registry.yarnpkg.com/@prisma/internals/-/internals-5.0.0.tgz#0556a4f58483b7606d5bfc9f65023e36a774e04e"
-  integrity sha512-VGWyFk6QlSBXT8z65Alq5F3o9E8IiTtaBoa3rmKkGpZjUk85kJy3jZz4xkRv53TaeghGE5rWfwkfak26KtY5yQ==
-  dependencies:
-    "@antfu/ni" "0.21.4"
-    "@opentelemetry/api" "1.4.1"
-    "@prisma/debug" "5.0.0"
-    "@prisma/engines" "5.0.0"
-    "@prisma/fetch-engine" "5.0.0"
-    "@prisma/generator-helper" "5.0.0"
-    "@prisma/get-platform" "5.0.0"
-    "@prisma/prisma-schema-wasm" "4.17.0-26.6b0aef69b7cdfc787f822ecd7cdc76d5f1991584"
-    archiver "5.3.1"
-    arg "5.0.2"
-    checkpoint-client "1.1.24"
-    cli-truncate "2.1.0"
-    dotenv "16.0.3"
-    escape-string-regexp "4.0.0"
-    execa "5.1.1"
-    find-up "5.0.0"
-    fp-ts "2.16.0"
-    fs-extra "11.1.1"
-    fs-jetpack "5.1.0"
-    global-dirs "3.0.1"
-    globby "11.1.0"
-    indent-string "4.0.0"
-    is-windows "1.0.2"
-    is-wsl "2.2.0"
-    kleur "4.1.5"
-    new-github-issue-url "0.2.1"
-    node-fetch "2.6.12"
-    npm-packlist "5.1.3"
-    open "7.4.2"
-    p-map "4.0.0"
-    prompts "2.4.2"
-    read-pkg-up "7.0.1"
-    replace-string "3.1.0"
-    resolve "1.22.2"
-    string-width "4.2.3"
-    strip-ansi "6.0.1"
-    strip-indent "3.0.0"
-    temp-dir "2.0.0"
-    temp-write "4.0.0"
-    tempy "1.0.1"
-    terminal-link "2.1.1"
-    tmp "0.2.1"
-    ts-pattern "4.3.0"
 
 "@prisma/internals@^4.14.0":
   version "4.16.2"
@@ -731,11 +619,6 @@
   version "4.16.1-1.4bc8b6e1b66cb932731fb1bdbbc550d1e010de81"
   resolved "https://registry.yarnpkg.com/@prisma/prisma-fmt-wasm/-/prisma-fmt-wasm-4.16.1-1.4bc8b6e1b66cb932731fb1bdbbc550d1e010de81.tgz#0828621f3818140c12d45695defdaadfffb6642d"
   integrity sha512-g090+dEH7wrdCw359+8J9+TGH84qK28V/dxwINjhhNCtju9lej99z9w/AVsJP9UhhcCPS4psYz4iu8d53uxVpA==
-
-"@prisma/prisma-schema-wasm@4.17.0-26.6b0aef69b7cdfc787f822ecd7cdc76d5f1991584":
-  version "4.17.0-26.6b0aef69b7cdfc787f822ecd7cdc76d5f1991584"
-  resolved "https://registry.yarnpkg.com/@prisma/prisma-schema-wasm/-/prisma-schema-wasm-4.17.0-26.6b0aef69b7cdfc787f822ecd7cdc76d5f1991584.tgz#58398a22a15d0a11ae7c8756de2b793bb8abfca3"
-  integrity sha512-JFdsnSgBPN8reDTLOI9Vh/6ccCb2aD1LbY/LWQnkcIgNo6IdpzvuM+qRVbBuA6IZP2SdqQI8Lu6RL2P8EFBQUA==
 
 "@prisma/query-plan-executor@7.2.0":
   version "7.2.0"
@@ -4079,13 +3962,6 @@ node-fetch@2.6.11:
   dependencies:
     whatwg-url "^5.0.0"
 
-node-fetch@2.6.12:
-  version "2.6.12"
-  resolved "https://registry.yarnpkg.com/node-fetch/-/node-fetch-2.6.12.tgz#02eb8e22074018e3d5a83016649d04df0e348fba"
-  integrity sha512-C/fGU2E8ToujUivIO0H+tpQ6HWo4eEmchoPIoXtxCrVghxdKq+QOHqEZW7tuP3KlV3bC8FRMO5nMCC7Zm1VP6g==
-  dependencies:
-    whatwg-url "^5.0.0"
-
 nodemon@^3.1.14:
   version "3.1.14"
   resolved "https://registry.yarnpkg.com/nodemon/-/nodemon-3.1.14.tgz#8487ca379c515301d221ec007f27f24ecafa2b51"
@@ -4508,14 +4384,6 @@ prettier@^3.10.3:
   version "3.10.3"
   resolved "https://registry.yarnpkg.com/prettier/-/prettier-3.10.3.tgz#8f1122175905f7538bb46dd98520d4c256a97431"
   integrity sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==
-
-prisma-dbml-generator@^0.12.0:
-  version "0.12.0"
-  resolved "https://registry.yarnpkg.com/prisma-dbml-generator/-/prisma-dbml-generator-0.12.0.tgz#97668e4a3cb4d8e0a4099c8fef97787723c5c9a9"
-  integrity sha512-b5CqA9cCY5jmNJGjx8oUbPw3KSgVd+mu8711MSZIRY9dIF0Vlcs/Au6LR3S5guncydM7Zkh8iz8vC+c2CDj3Xw==
-  dependencies:
-    "@prisma/generator-helper" "5.0.0"
-    "@prisma/internals" "5.0.0"
 
 prisma-docs-generator@^0.8.0:
   version "0.8.0"
