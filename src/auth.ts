@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { admin } from 'better-auth/plugins/admin';
 import { adminAc, userAc } from 'better-auth/plugins/admin/access';
 import { oneTimeToken } from 'better-auth/plugins/one-time-token';
@@ -51,7 +51,21 @@ export const auth = betterAuth({
     // baseUrl: set over BETTER_AUTH_URL,
     rateLimit: {
         window: 10, // time window in seconds
-        max: 1000 // max requests in the window
+        max: 1000, // max requests in the window
+        customRules: {
+            /**
+             * By default, the /sign-in/email path is "limited to 3 requests within 10 second"
+             * (https://better-auth.com/docs/concepts/rate-limit). This can be a problem if
+             * an entire class tries to log in at the same time using email / password login
+             * (e.g. for an exam). This custom rule increases that limit to 50 requests within 10
+             * seconds by default and adds an optional SIGN_IN_RATE_LIMIT_MAX env var to override
+             * it externally.
+             */
+            '/sign-in/email': {
+                window: 10,
+                max: Number.parseInt(process.env.SIGN_IN_RATE_LIMIT_MAX || '', 10) || 50
+            }
+        }
     },
     user: {
         additionalFields: {
@@ -135,6 +149,26 @@ export const auth = betterAuth({
         database: { generateId: false, useNumberId: false }
     },
     hooks: {
+        before: createAuthMiddleware(async (ctx) => {
+            if (ctx.path !== '/admin/set-user-password') {
+                return;
+            }
+            /**
+             * the admin plugin lets every admin role (teachers included) set the password of any user.
+             * Restrict it to the users the actor may manage.
+             */
+            const session = await getSessionFromCtx(ctx);
+            if (!session) {
+                // the admin plugin rejects requests without a session
+                return;
+            }
+            const userId = ctx.body?.userId as string | undefined;
+            if (!userId || !(await User.canManagePassword(session.user, userId))) {
+                throw new APIError('FORBIDDEN', {
+                    message: 'not allowed to manage the password of this user'
+                });
+            }
+        }),
         after: createAuthMiddleware(async (ctx) => {
             const userId = ctx.body?.userId as string | undefined;
             switch (ctx.path) {
@@ -144,8 +178,10 @@ export const auth = betterAuth({
                     if (userId) {
                         const user = await User.findModel(userId);
                         if (user) {
+                            // notify the actor too: teachers are not in the admin room
+                            const actorId = (await getSessionFromCtx(ctx))?.user.id;
                             notify({
-                                to: [user.id, IoRoom.ADMIN],
+                                to: actorId ? [user.id, actorId, IoRoom.ADMIN] : [user.id, IoRoom.ADMIN],
                                 event: IoEvent.CHANGED_RECORD,
                                 message: {
                                     type: RecordType.User,

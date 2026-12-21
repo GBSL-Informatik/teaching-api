@@ -1,0 +1,57 @@
+# Architecture
+
+Teaching API is the backend of [Teaching-Dev](https://github.com/GBSL-Informatik/teaching-dev), a static Docusaurus frontend that loads its dynamic content (documents, permissions, student groups, users) from this API. It is a Node.js application written in TypeScript (ES modules), using the latest language features, including `async`/`await`, and types.
+
+## Backend
+
+The API is an [Express 5](https://expressjs.com/) application. Data is stored in PostgreSQL and accessed through [Prisma](https://www.prisma.io/). Authentication is handled by [better-auth](https://better-auth.com/) (Microsoft Entra ID, GitHub and email/password). Clients receive real-time updates over [Socket.io](https://socket.io/). Errors are reported to Sentry in production.
+
+```
+.
+├── bin                     - helper scripts
+├── docs                    - generated Prisma docs and helper SQL scripts, served as static files
+├── prisma
+│   ├── generated           - generated Prisma client - never edit by hand
+│   ├── migrations          - Prisma migrations, incl. generated view migrations - never edit applied migrations
+│   ├── seed-files          - seed data for the development database
+│   ├── view-migrations     - SQL views (`views/`) and the tool creating their migrations
+│   └── schema.prisma       - the database schema
+└── src
+    ├── auth                - route guard and better-auth roles
+    ├── controllers         - Express request handlers, one file per resource
+    ├── helpers             - pure helpers, e.g. access level calculations and body field filtering
+    ├── middleware          - Express middleware, e.g. request logging
+    ├── models              - Prisma delegates extended with permission-checked model methods
+    ├── routes
+    │   ├── event-handlers  - handlers for client-initiated socket events
+    │   ├── authConfig.ts   - access matrix: minimal role per path and method
+    │   ├── router.ts       - all REST routes
+    │   └── socketEvent*.ts - socket rooms, event types and the socket connection handling
+    ├── tests/integration   - Vitest + supertest integration tests
+    ├── types               - global type augmentations (e.g. `req.user`, `res.notifications`)
+    ├── utils               - logger, http errors, caches and CORS origin configuration
+    ├── app.ts              - Express app: middleware, auth, route guard, notifications and error handler
+    ├── auth.ts             - better-auth configuration
+    ├── server.ts           - entry point: http server, Socket.io and cache initialization
+    └── socketIoServer.ts   - Socket.io server and `notify`
+```
+
+### Request flow
+
+A request to `/api/v1/*` passes through:
+
+1. **Session:** better-auth resolves the session from the cookie and sets `req.user`; requests without a session get `401`.
+2. **Route guard:** `src/auth/guard.ts` matches the path against the access matrix in `src/routes/authConfig.ts` and checks the user's role (`student` < `teacher` < `admin`) for the method; otherwise `403`.
+3. **Controller:** the handler in `src/controllers/` calls a model method with the acting user.
+4. **Model:** the model in `src/models/` checks record-level permissions, queries Prisma and returns an `Api*` record, or throws an `HTTP4xxError`.
+5. **Response and notifications:** the controller sends the response and sets `res.notifications`. After a successful response, the notification middleware emits them over Socket.io, except to the socket that sent the request (header `x-metadata-sid`).
+
+Errors thrown anywhere in this chain are turned into a JSON `errors` response by the error handler in `src/app.ts`.
+
+### Permissions
+
+Documents belong to a **document root**. Access to a document root is defined on three levels, each with `RO`, `RW` or `None`: the root itself (`access`, `sharedAccess` for documents of other users), student groups (`RootGroupPermission`) and users (`RootUserPermission`). `src/helpers/accessPolicy.ts` converts between the levels and computes the highest access. The database views in `prisma/view-migrations/views/` resolve the documents and permissions per user.
+
+### Real-time updates
+
+Each socket joins the rooms of its user id, its student groups, `all`, and for admins `admin`. Notifications are addressed to these rooms. Clients can join further rooms after a permission check (`joinRoom.handler.ts`), stream document updates to group members (`STREAM_UPDATE`, checked against the `StudentGroupCache`) and, as teachers, send actions to the users they administrate (`ACTION`). Event and record types in `src/routes/socketEventTypes.ts` are shared with the frontend's `src/api/IoEventTypes.ts`.

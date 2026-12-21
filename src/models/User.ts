@@ -35,6 +35,9 @@ export const whereStudentGroupAccess = (userId: string, isAdmin?: boolean) => ({
 
 export type ApiUser = DbUser & { authProviders?: string[]; sessions: Omit<Session, 'token' | 'userId'>[] };
 
+/** the better-auth session user (`auth.ts` hooks) or a database user */
+type PasswordManager = { id: string; role?: string | null };
+
 const prepareSession = (session: Session): Omit<Session, 'token' | 'userId'> => {
     const { token, userId, ...rest } = session;
     return rest;
@@ -129,6 +132,27 @@ function User(db: PrismaClient['user']) {
                 distinct: ['id']
             });
             return users.filter((u) => !!u).map((u) => prepareUser(u, actor.id)!);
+        },
+
+        /**
+         * Admins may manage the password login (set, link or revoke) of any user,
+         * teachers only of students in a student group they administrate.
+         */
+        async canManagePassword(actor: PasswordManager | null | undefined, userId: string): Promise<boolean> {
+            if (!actor) {
+                return false;
+            }
+            if (actor.role === Role.ADMIN) {
+                return true;
+            }
+            if (actor.role !== Role.TEACHER) {
+                return false;
+            }
+            const managedStudent = await db.findFirst({
+                where: { id: userId, role: Role.STUDENT, ...whereStudentGroupAccess(actor.id, true) },
+                select: { id: true }
+            });
+            return !!managedStudent;
         },
 
         async setRole(actor: DbUser, userId: string, role: Role): Promise<ApiUser> {

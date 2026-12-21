@@ -18,9 +18,14 @@
 	// Use 'forwardPorts' to make a list of ports inside the container available locally.
 	// This can be used to network with other containers or with the host.
 	"forwardPorts": [3002, 5432],
-	// Persist Claude Code config/auth across container rebuilds.
+	// Runs on the host: the bind mounts below fail if the directories do not exist.
+	// Without an existing login, just run `claude` or `gh auth login` in the container and log in there.
+	"initializeCommand": "mkdir -p \"$HOME/.claude\" \"$HOME/.config/gh\"",
+	// Share the host's Claude Code and GitHub CLI logins and configs with the container.
+	// The gh login is only shared if the host stores it in ~/.config/gh/hosts.yml, not in a system keyring.
 	"mounts": [
-		"source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind"
+		"source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind",
+		"source=${localEnv:HOME}/.config/gh,target=/home/node/.config/gh,type=bind"
 	],
 	"containerEnv": {
 		"CLAUDE_CONFIG_DIR": "/home/node/.claude"
@@ -37,7 +42,6 @@
 			"extensions": [
 				"Prisma.prisma",
 				"mhutchie.git-graph",
-				"dbaeumer.vscode-eslint",
 				"motivesoft.vscode-uuid-generator",
 				"esbenp.prettier-vscode",
 				"ms-ossdata.vscode-pgsql",

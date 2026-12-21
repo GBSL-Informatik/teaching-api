@@ -17,7 +17,10 @@ export default defineConfig({
         hookTimeout: 30_000,
         env: {
             NODE_ENV: 'test',
-            DATABASE_URL: testDatabaseUrl
+            DATABASE_URL: testDatabaseUrl,
+            // used by the real better-auth instance in setUserPasswordHook.test.ts
+            BETTER_AUTH_URL: 'http://localhost:3002',
+            BETTER_AUTH_SECRET: 'test-secret-that-is-at-least-32-characters-long'
         }
     }
 });
