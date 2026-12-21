@@ -66,6 +66,6 @@
     "node": "^24.16.0"
   },
   "optionalDependencies": {
-    "puppeteer": "^24.34.0"
+    "puppeteer": "^26.3.0"
   }
 }
