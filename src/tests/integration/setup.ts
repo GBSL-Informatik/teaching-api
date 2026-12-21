@@ -21,7 +21,8 @@ vi.mock('../../auth.js', () => ({
                     return null;
                 }
                 return { user, session: { id: 'test-session', userId: user.id } };
-            }
+            },
+            setUserPassword: vi.fn(async () => ({ status: true }))
         }
     }
 }));
