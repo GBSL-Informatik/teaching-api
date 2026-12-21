@@ -67,5 +67,13 @@
   },
   "optionalDependencies": {
     "puppeteer": "^26.3.0"
+  },
+  "resolutions": {
+    "**/@prisma/generator-helper/cross-spawn": "^7.1.1",
+    "**/@prisma/config/effect": "^3.22.1",
+    "prisma/mysql2": "^3.25.0",
+    "**/@prisma/internals/tmp": "^0.2.6",
+    "**/@prisma/internals/**/uuid": "^11.1.1",
+    "nodemon/minimatch": "^11.0.8"
   }
 }
