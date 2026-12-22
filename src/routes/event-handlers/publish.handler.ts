@@ -15,7 +15,7 @@ import { isValidTopic, TopicSubscriptionStore } from '../topicSubscriptions.js';
 type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
 
 const MAX_MESSAGE_BYTES = 256 * 1024;
-const MAX_MESSAGES_PER_SECOND = 40;
+const MAX_MESSAGES_PER_SECOND = 50;
 
 /**
  * Synchronous on purpose: awaiting before the relay could change the order of the messages.
