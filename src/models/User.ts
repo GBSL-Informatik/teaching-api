@@ -155,6 +155,23 @@ function User(db: PrismaClient['user']) {
             return !!managedStudent;
         },
 
+        /**
+         * Admins administrate every user, teachers the members of a student group they administrate.
+         */
+        async administrates(actor: DbUser, userId: string): Promise<boolean> {
+            if (actor.role === Role.ADMIN) {
+                return true;
+            }
+            if (actor.role !== Role.TEACHER) {
+                return false;
+            }
+            const administratedUser = await db.findFirst({
+                where: { id: userId, ...whereStudentGroupAccess(actor.id, true) },
+                select: { id: true }
+            });
+            return !!administratedUser;
+        },
+
         async setRole(actor: DbUser, userId: string, role: Role): Promise<ApiUser> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
