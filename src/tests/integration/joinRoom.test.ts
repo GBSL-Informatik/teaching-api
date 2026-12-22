@@ -1,107 +1,120 @@
 import { randomUUID } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { User } from '../../../prisma/generated/client.js';
 import { Access } from '../../../prisma/generated/enums.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
 import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
-import { IoClientEvent, IoEvent } from '../../routes/socketEventTypes.js';
+import { IoEvent } from '../../routes/socketEventTypes.js';
 import { createFakeSocket, createTestStudentGroup, createTestUser, FakeSocket } from './helpers.js';
 
-const join = (user: Awaited<ReturnType<typeof createTestUser>>, roomId: string) => {
+const joinWith = (fake: FakeSocket, user: User, roomId: string) => {
+    return new Promise<boolean>((resolve) => onJoinRoom(user, fake.socket)(roomId, resolve));
+};
+
+const leaveWith = (fake: FakeSocket, user: User, roomId: string) => {
+    return new Promise<boolean>((resolve) => onLeaveRoom(user, fake.socket)(roomId, resolve));
+};
+
+const join = async (user: User, roomId: string) => {
     const fake = createFakeSocket();
-    return joinWith(fake, user, roomId).then((joined) => ({ ...fake, joined }));
+    const joined = await joinWith(fake, user, roomId);
+    return { ...fake, joined };
 };
 
-const joinWith = (fake: FakeSocket, user: Awaited<ReturnType<typeof createTestUser>>, roomId: string) => {
-    return new Promise<boolean>((resolve) => {
-        onJoinRoom(user, fake.socket as any)(roomId, resolve);
-    });
+const expectJoined = async (user: User, roomId: string, { streams }: { streams: boolean }) => {
+    const result = await join(user, roomId);
+    expect(result.joined).toBe(true);
+    expect(result.join).toHaveBeenCalledWith(roomId);
+
+    result.streamUpdate(roomId);
+    if (streams) {
+        expect(result.to).toHaveBeenCalledWith(roomId);
+        expect(result.except).toHaveBeenCalledWith(result.id);
+        expect(result.emit).toHaveBeenCalledOnce();
+        expect(result.emit).toHaveBeenCalledWith(IoEvent.CHANGED_DOCUMENT, expect.anything());
+    } else {
+        expect(result.emit).not.toHaveBeenCalled();
+    }
 };
 
-const leaveWith = (fake: FakeSocket, user: Awaited<ReturnType<typeof createTestUser>>, roomId: string) => {
-    return new Promise<boolean>((resolve) => {
-        onLeaveRoom(user, fake.socket as any)(roomId, resolve);
-    });
+const expectRejected = async (user: User, roomId: string) => {
+    const result = await join(user, roomId);
+    expect(result.joined).toBe(false);
+    expect(result.join).not.toHaveBeenCalled();
 };
 
 const createDocumentRoot = (
     access: Access,
-    permissions: { userId?: string; groupId?: string; access: Access } = { access }
+    permission?: { userId?: string; groupId?: string; access: Access }
 ) => {
     return prisma.documentRoot.create({
         data: {
             id: randomUUID(),
             access,
-            rootUserPermissions: permissions.userId
-                ? { create: { userId: permissions.userId, access: permissions.access } }
+            rootUserPermissions: permission?.userId
+                ? { create: { userId: permission.userId, access: permission.access } }
                 : undefined,
-            rootGroupPermissions: permissions.groupId
-                ? { create: { studentGroupId: permissions.groupId, access: permissions.access } }
+            rootGroupPermissions: permission?.groupId
+                ? { create: { studentGroupId: permission.groupId, access: permission.access } }
                 : undefined
         }
     });
 };
 
-const expectStreaming = (result: Awaited<ReturnType<typeof join>>, roomId: string, streams: boolean) => {
-    result.streamUpdate(roomId);
-    expect(result.emit).toHaveBeenCalledTimes(streams ? 1 : 0);
-};
-
 describe('JOIN_ROOM', () => {
     describe('student group', () => {
-        it('lets members and admins join, without registering a dynamic stream', async () => {
-            const student = await createTestUser(Role.STUDENT);
-            const teacher = await createTestUser(Role.TEACHER);
-            const admin = await createTestUser(Role.ADMIN);
-            const group = await createTestStudentGroup('class', [teacher.id], [student.id]);
-            await prisma.studentGroup.update({ where: { id: group.id }, data: { canPresent: true } });
+        // group streams are relayed by STREAM_UPDATE itself, a second listener would relay them twice
+        it.each([Role.STUDENT, Role.TEACHER])(
+            'lets a %s member join, without a dynamic stream',
+            async (role) => {
+                const member = await createTestUser(role);
+                const group = await createTestStudentGroup('class', [], [member.id]);
+                await prisma.studentGroup.update({ where: { id: group.id }, data: { canPresent: true } });
 
-            for (const user of [student, teacher, admin]) {
-                const result = await join(user, group.id);
-                expect(result.joined).toBe(true);
-                expect(result.socket.join).toHaveBeenCalledWith(group.id);
-                // group streams are relayed by STREAM_UPDATE itself, a second listener would relay them twice
-                expectStreaming(result, group.id, false);
+                await expectJoined(member, group.id, { streams: false });
             }
-        });
+        );
 
-        it('rejects students and teachers who are not members', async () => {
-            const student = await createTestUser(Role.STUDENT);
-            const teacher = await createTestUser(Role.TEACHER);
+        it('lets admins join groups they are not a member of', async () => {
+            const admin = await createTestUser(Role.ADMIN);
             const group = await createTestStudentGroup('class', [], []);
 
-            for (const user of [student, teacher]) {
-                const result = await join(user, group.id);
-                expect(result.joined).toBe(false);
-                expect(result.socket.join).not.toHaveBeenCalled();
-            }
+            await expectJoined(admin, group.id, { streams: false });
+        });
+
+        it.each([Role.STUDENT, Role.TEACHER])('rejects a %s who is not a member', async (role) => {
+            const user = await createTestUser(role);
+            const group = await createTestStudentGroup('class', [], []);
+
+            await expectRejected(user, group.id);
         });
     });
 
     describe('user', () => {
-        it('lets teachers join users of a group they administrate, and admins any user', async () => {
+        it('lets teachers join users of a group they administrate', async () => {
             const student = await createTestUser(Role.STUDENT);
             const teacher = await createTestUser(Role.TEACHER);
-            const admin = await createTestUser(Role.ADMIN);
             await createTestStudentGroup('class', [teacher.id], [student.id]);
 
-            for (const user of [teacher, admin]) {
-                const result = await join(user, student.id);
-                expect(result.joined).toBe(true);
-                expectStreaming(result, student.id, false);
-            }
+            await expectJoined(teacher, student.id, { streams: false });
         });
 
-        it('rejects teachers who do not administrate the user', async () => {
+        it('lets admins join any user', async () => {
+            const student = await createTestUser(Role.STUDENT);
+            const admin = await createTestUser(Role.ADMIN);
+
+            await expectJoined(admin, student.id, { streams: false });
+        });
+
+        it('rejects teachers who are only a member of the group of the user', async () => {
             const student = await createTestUser(Role.STUDENT);
             const teacher = await createTestUser(Role.TEACHER);
             const otherTeacher = await createTestUser(Role.TEACHER);
             await createTestStudentGroup('class', [otherTeacher.id], [student.id, teacher.id]);
 
-            const result = await join(teacher, student.id);
-            expect(result.joined).toBe(false);
-            expect(result.socket.join).not.toHaveBeenCalled();
+            await expectRejected(teacher, student.id);
         });
 
         it('rejects students, also for classmates', async () => {
@@ -109,8 +122,7 @@ describe('JOIN_ROOM', () => {
             const classmate = await createTestUser(Role.STUDENT);
             await createTestStudentGroup('class', [], [student.id, classmate.id]);
 
-            const result = await join(student, classmate.id);
-            expect(result.joined).toBe(false);
+            await expectRejected(student, classmate.id);
         });
     });
 
@@ -119,18 +131,14 @@ describe('JOIN_ROOM', () => {
             const teacher = await createTestUser(Role.TEACHER);
             const root = await createDocumentRoot(Access.RW_DocumentRoot);
 
-            const result = await join(teacher, root.id);
-            expect(result.joined).toBe(true);
-            expectStreaming(result, root.id, true);
+            await expectJoined(teacher, root.id, { streams: true });
         });
 
         it('lets teachers with read access join, but not stream', async () => {
             const teacher = await createTestUser(Role.TEACHER);
             const root = await createDocumentRoot(Access.RO_DocumentRoot);
 
-            const result = await join(teacher, root.id);
-            expect(result.joined).toBe(true);
-            expectStreaming(result, root.id, false);
+            await expectJoined(teacher, root.id, { streams: false });
         });
 
         it('counts the permissions of the groups of the teacher', async () => {
@@ -141,9 +149,7 @@ describe('JOIN_ROOM', () => {
                 access: Access.RW_StudentGroup
             });
 
-            const result = await join(teacher, root.id);
-            expect(result.joined).toBe(true);
-            expectStreaming(result, root.id, true);
+            await expectJoined(teacher, root.id, { streams: true });
         });
 
         it('rejects teachers whose user permission denies access', async () => {
@@ -153,8 +159,7 @@ describe('JOIN_ROOM', () => {
                 access: Access.None_User
             });
 
-            const result = await join(teacher, root.id);
-            expect(result.joined).toBe(false);
+            await expectRejected(teacher, root.id);
         });
 
         it('ignores the permissions of the students a teacher administrates', async () => {
@@ -166,25 +171,21 @@ describe('JOIN_ROOM', () => {
                 access: Access.RW_User
             });
 
-            const result = await join(teacher, root.id);
-            expect(result.joined).toBe(false);
+            await expectRejected(teacher, root.id);
         });
 
         it('rejects students, also with write access', async () => {
             const student = await createTestUser(Role.STUDENT);
             const root = await createDocumentRoot(Access.RW_DocumentRoot);
 
-            const result = await join(student, root.id);
-            expect(result.joined).toBe(false);
+            await expectRejected(student, root.id);
         });
 
         it('lets admins join and stream without permissions', async () => {
             const admin = await createTestUser(Role.ADMIN);
             const root = await createDocumentRoot(Access.None_DocumentRoot);
 
-            const result = await join(admin, root.id);
-            expect(result.joined).toBe(true);
-            expectStreaming(result, root.id, true);
+            await expectJoined(admin, root.id, { streams: true });
         });
 
         it('relays an update once after joining twice, and none after leaving', async () => {
@@ -195,45 +196,32 @@ describe('JOIN_ROOM', () => {
             await joinWith(fake, teacher, root.id);
             await joinWith(fake, teacher, root.id);
             fake.streamUpdate(root.id);
-            expect(fake.emit).toHaveBeenCalledTimes(1);
-            expect(fake.emit).toHaveBeenCalledWith(IoEvent.CHANGED_DOCUMENT, expect.anything());
+            expect(fake.emit).toHaveBeenCalledOnce();
 
             await leaveWith(fake, teacher, root.id);
             fake.streamUpdate(root.id);
-            expect(fake.emit).toHaveBeenCalledTimes(1);
-            expect(fake.socket.off).toHaveBeenCalledWith(IoClientEvent.STREAM_UPDATE, expect.any(Function));
+            expect(fake.emit).toHaveBeenCalledOnce();
         });
     });
 
     describe('unknown room', () => {
-        it('rejects students and teachers', async () => {
-            const student = await createTestUser(Role.STUDENT);
-            const teacher = await createTestUser(Role.TEACHER);
+        it.each([Role.STUDENT, Role.TEACHER])('rejects a %s', async (role) => {
+            const user = await createTestUser(role);
 
-            for (const user of [student, teacher]) {
-                const result = await join(user, randomUUID());
-                expect(result.joined).toBe(false);
-                expect(result.socket.join).not.toHaveBeenCalled();
-            }
+            await expectRejected(user, randomUUID());
         });
 
         it('lets admins join, without streaming', async () => {
             const admin = await createTestUser(Role.ADMIN);
-            const roomId = randomUUID();
 
-            const result = await join(admin, roomId);
-            expect(result.joined).toBe(true);
-            expectStreaming(result, roomId, false);
+            await expectJoined(admin, randomUUID(), { streams: false });
         });
     });
 
     it('acknowledges false when a query fails', async () => {
         const teacher = await createTestUser(Role.TEACHER);
-        const spy = vi.spyOn(prisma.studentGroup, 'findUnique').mockRejectedValueOnce(new Error('db down'));
+        vi.spyOn(prisma.studentGroup, 'findUnique').mockRejectedValueOnce(new Error('db down'));
 
-        const result = await join(teacher, randomUUID());
-        expect(result.joined).toBe(false);
-        expect(result.socket.join).not.toHaveBeenCalled();
-        spy.mockRestore();
+        await expectRejected(teacher, randomUUID());
     });
 });

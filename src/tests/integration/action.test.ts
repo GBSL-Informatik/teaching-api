@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { User } from '../../../prisma/generated/client.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onAction from '../../routes/event-handlers/action.handler.js';
@@ -8,44 +9,95 @@ import { createFakeSocket, createTestStudentGroup, createTestUser } from './help
 
 const action = { type: 'nav', url: '/' };
 
-const sendAction = (user: Awaited<ReturnType<typeof createTestUser>>, request: Omit<Action, 'action'>) => {
+const sendAction = async (user: User, request: Omit<Action, 'action'>) => {
     const fake = createFakeSocket();
-    return new Promise<boolean>((resolve) => {
-        onAction(user, fake.socket as any)({ ...request, action }, resolve);
-    }).then((ok) => ({ ...fake, ok }));
+    const ok = await new Promise<boolean>((resolve) =>
+        onAction(user, fake.socket)({ ...request, action }, resolve)
+    );
+    return { ...fake, ok };
+};
+
+const audienceOf = (result: Awaited<ReturnType<typeof sendAction>>) => {
+    expect(result.to).toHaveBeenCalledOnce();
+    expect(result.except).toHaveBeenCalledWith(result.id);
+    expect(result.emit).toHaveBeenCalledWith(IoEvent.ACTION, action);
+    return [result.to.mock.calls[0][0]].flat().sort();
+};
+
+/** a teacher with one administrated group and student, and a group and student of another teacher */
+const createClasses = async () => {
+    const teacher = await createTestUser(Role.TEACHER);
+    const otherTeacher = await createTestUser(Role.TEACHER);
+    const student = await createTestUser(Role.STUDENT);
+    const otherStudent = await createTestUser(Role.STUDENT);
+    const group = await createTestStudentGroup('class', [teacher.id], [student.id]);
+    const otherGroup = await createTestStudentGroup('other class', [otherTeacher.id], [otherStudent.id]);
+    return { teacher, student, otherStudent, group, otherGroup };
 };
 
 describe('ACTION', () => {
-    it('sends the action of a teacher to a group they administrate', async () => {
-        const teacher = await createTestUser(Role.TEACHER);
-        const group = await createTestStudentGroup('class', [teacher.id], []);
+    it('sends the action of a teacher only to the groups they administrate', async () => {
+        const { teacher, group, otherGroup } = await createClasses();
 
-        const result = await sendAction(teacher, { roomIds: [group.id], userIds: [] });
+        const result = await sendAction(teacher, { roomIds: [group.id, otherGroup.id], userIds: [] });
         expect(result.ok).toBe(true);
-        expect(result.emit).toHaveBeenCalledWith(IoEvent.ACTION, action);
+        expect(audienceOf(result)).toEqual([group.id]);
     });
 
-    it('acknowledges false when the room query fails', async () => {
+    it('sends the action of a teacher only to the users they administrate', async () => {
+        const { teacher, student, otherStudent } = await createClasses();
+
+        const result = await sendAction(teacher, { roomIds: [], userIds: [student.id, otherStudent.id] });
+        expect(result.ok).toBe(true);
+        expect(audienceOf(result)).toEqual([student.id]);
+    });
+
+    it('filters groups and users together', async () => {
+        const { teacher, student, otherStudent, group, otherGroup } = await createClasses();
+
+        const result = await sendAction(teacher, {
+            roomIds: [group.id, otherGroup.id],
+            userIds: [student.id, otherStudent.id]
+        });
+        expect(result.ok).toBe(true);
+        expect(audienceOf(result)).toEqual([group.id, student.id].sort());
+    });
+
+    it('sends nothing when a teacher administrates none of the recipients', async () => {
+        const { teacher, otherStudent, otherGroup } = await createClasses();
+
+        const result = await sendAction(teacher, { roomIds: [otherGroup.id], userIds: [otherStudent.id] });
+        expect(result.ok).toBe(true);
+        expect(result.emit).not.toHaveBeenCalled();
+    });
+
+    it('sends the action of an admin to all recipients', async () => {
+        const admin = await createTestUser(Role.ADMIN);
+        const { student, otherGroup } = await createClasses();
+
+        const result = await sendAction(admin, { roomIds: [otherGroup.id], userIds: [student.id] });
+        expect(result.ok).toBe(true);
+        expect(audienceOf(result)).toEqual([otherGroup.id, student.id].sort());
+    });
+
+    it('acknowledges false when the group query fails', async () => {
         const teacher = await createTestUser(Role.TEACHER);
-        const spy = vi.spyOn(prisma.studentGroup, 'findMany').mockRejectedValueOnce(new Error('db down'));
+        vi.spyOn(prisma.studentGroup, 'findMany').mockRejectedValueOnce(new Error('db down'));
 
         const result = await sendAction(teacher, { roomIds: [randomUUID()], userIds: [] });
         expect(result.ok).toBe(false);
         expect(result.emit).not.toHaveBeenCalled();
-        spy.mockRestore();
     });
 
-    it('acknowledges false when the user query fails', async () => {
+    it('acknowledges false when the user query after the group query fails', async () => {
         const teacher = await createTestUser(Role.TEACHER);
-        const group = await createTestStudentGroup('class', [teacher.id], []);
-        const spy = vi
-            .spyOn(prisma.studentGroup, 'findMany')
-            .mockResolvedValueOnce([{ id: group.id }] as any)
+        // the first call resolves the groups, the second the users
+        vi.spyOn(prisma.studentGroup, 'findMany')
+            .mockResolvedValueOnce([])
             .mockRejectedValueOnce(new Error('db down'));
 
-        const result = await sendAction(teacher, { roomIds: [group.id], userIds: [randomUUID()] });
+        const result = await sendAction(teacher, { roomIds: [randomUUID()], userIds: [randomUUID()] });
         expect(result.ok).toBe(false);
         expect(result.emit).not.toHaveBeenCalled();
-        spy.mockRestore();
     });
 });

@@ -35,6 +35,7 @@ vi.mock('../../socketIoServer.js', () => ({
 }));
 
 afterEach(async () => {
+    vi.restoreAllMocks();
     await resetDatabase();
 });
 
