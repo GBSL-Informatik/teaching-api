@@ -2,6 +2,7 @@ import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User } from '../../../prisma/generated/client.js';
 import { hasElevatedAccess } from '../../models/User.js';
 import prisma from '../../prisma.js';
+import Logger from '../../utils/logger.js';
 import { ClientToServerEvents, IoClientEvent, ServerToClientEvents } from '../socketEventTypes.js';
 import { stopDynamicRoomStream } from './streamUpdate.handler.js';
 
@@ -37,6 +38,10 @@ const onLeaveRoom: (
                 } else {
                     callback(false);
                 }
+            })
+            .catch((error) => {
+                Logger.error(`Error checking membership of room ${roomId}: ${error}`);
+                callback(false);
             });
     };
 

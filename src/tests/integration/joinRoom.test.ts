@@ -5,51 +5,21 @@ import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
 import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
-import { IoClientEvent, IoEvent, StreamedDynamicDocument } from '../../routes/socketEventTypes.js';
-import { createTestStudentGroup, createTestUser } from './helpers.js';
-
-type Listener = (payload: StreamedDynamicDocument) => void;
-
-/**
- * Records what the handlers do with the socket: joined rooms, STREAM_UPDATE listeners and relayed updates.
- */
-const createFakeSocket = () => {
-    const listeners = new Set<Listener>();
-    const emit = vi.fn();
-    const socket = {
-        id: randomUUID(),
-        join: vi.fn(),
-        leave: vi.fn(),
-        on: vi.fn((_event: string, listener: Listener) => listeners.add(listener)),
-        off: vi.fn((_event: string, listener: Listener) => listeners.delete(listener)),
-        to: () => ({ except: () => ({ emit }) })
-    };
-    const streamUpdate = (roomId: string) => {
-        listeners.forEach((listener) => listener({ id: randomUUID(), data: {}, roomId }));
-    };
-    return { socket, emit, streamUpdate };
-};
+import { IoClientEvent, IoEvent } from '../../routes/socketEventTypes.js';
+import { createFakeSocket, createTestStudentGroup, createTestUser, FakeSocket } from './helpers.js';
 
 const join = (user: Awaited<ReturnType<typeof createTestUser>>, roomId: string) => {
     const fake = createFakeSocket();
     return joinWith(fake, user, roomId).then((joined) => ({ ...fake, joined }));
 };
 
-const joinWith = (
-    fake: ReturnType<typeof createFakeSocket>,
-    user: Awaited<ReturnType<typeof createTestUser>>,
-    roomId: string
-) => {
+const joinWith = (fake: FakeSocket, user: Awaited<ReturnType<typeof createTestUser>>, roomId: string) => {
     return new Promise<boolean>((resolve) => {
         onJoinRoom(user, fake.socket as any)(roomId, resolve);
     });
 };
 
-const leaveWith = (
-    fake: ReturnType<typeof createFakeSocket>,
-    user: Awaited<ReturnType<typeof createTestUser>>,
-    roomId: string
-) => {
+const leaveWith = (fake: FakeSocket, user: Awaited<ReturnType<typeof createTestUser>>, roomId: string) => {
     return new Promise<boolean>((resolve) => {
         onLeaveRoom(user, fake.socket as any)(roomId, resolve);
     });

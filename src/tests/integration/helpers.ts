@@ -1,8 +1,10 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
+import { vi } from 'vitest';
 import app from '../../app.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
+import { StreamedDynamicDocument } from '../../routes/socketEventTypes.js';
 
 export const API_URL = '/api/v1';
 
@@ -19,6 +21,31 @@ export const agentAs = (userId: string) => {
         delete: (url: string) => withHeader(request(app).delete(url))
     };
 };
+
+type StreamListener = (payload: StreamedDynamicDocument) => void;
+
+/**
+ * Stands in for a socket.io socket, since socket.io is not started in the tests. Pass `socket` to a
+ * handler factory and inspect joined rooms, STREAM_UPDATE listeners and relayed events (`emit`).
+ */
+export const createFakeSocket = () => {
+    const listeners = new Set<StreamListener>();
+    const emit = vi.fn();
+    const socket = {
+        id: randomUUID(),
+        join: vi.fn(),
+        leave: vi.fn(),
+        on: vi.fn((_event: string, listener: StreamListener) => listeners.add(listener)),
+        off: vi.fn((_event: string, listener: StreamListener) => listeners.delete(listener)),
+        to: () => ({ except: () => ({ emit }) })
+    };
+    const streamUpdate = (roomId: string) => {
+        listeners.forEach((listener) => listener({ id: randomUUID(), data: {}, roomId }));
+    };
+    return { socket, emit, streamUpdate };
+};
+
+export type FakeSocket = ReturnType<typeof createFakeSocket>;
 
 export const createTestUser = async (role: Role = Role.STUDENT) => {
     const id = randomUUID();
