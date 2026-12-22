@@ -71,6 +71,30 @@ export const create: RequestHandler<
 
 Unless the code is on a hot path where performance matters (e.g. socket stream updates, queries over all documents), favor readability over micro-optimizations and clever one-liners. Iterating over a list several times with well-named steps is fine when the list is small.
 
+## Tests
+
+A test is only worth reviewing if it fails when the code is wrong. What to test is described in the Testing Guidelines of `CLAUDE.md`; this section is about how.
+
+- Start from what the code protects: who may read, write or join something, and who receives a notification or socket event. Derive the cases from that, not only from the checklist of an issue.
+- Assert outcomes a client observes (response status and body, the rooms an event reaches, the acknowledgement), not internals such as which listener was removed.
+- Test doubles must record their inputs, so a test can check the target of a call and not just that a call happened. A fake that ignores its arguments cannot catch a wrong audience. Use `createFakeSocket` from `helpers.ts` for socket handlers.
+- Name each case: use `it.each` for the same rule across roles instead of a loop inside one `it`, so a failure names the role.
+- Keep tests type-safe: no `as any` for fakes or mock data; give the helper the right type once.
+- Let `setup.ts` restore spies (`vi.restoreAllMocks()` after each test) instead of restoring them at the end of a test, where a failing assertion skips the restore.
+- Before reporting, break each guard you test on purpose (remove a permission check, skip a filter, drop a `.catch`) and check that a test fails. If none does, the test is missing.
+
+For example, this test of `ACTION` checks who receives the action, not only that something was sent:
+
+```ts
+it('sends the action of a teacher only to the groups they administrate', async () => {
+    const { teacher, group, otherGroup } = await createClasses();
+
+    const result = await sendAction(teacher, { roomIds: [group.id, otherGroup.id], userIds: [] });
+    expect(result.ok).toBe(true);
+    expect(audienceOf(result)).toEqual([group.id]);
+});
+```
+
 ## TypeScript imports
 
 After editing `.ts` files where imports changed (an import was added, removed or renamed, or the last use of an imported name was removed):

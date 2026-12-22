@@ -2,6 +2,7 @@ import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User } from '../../../prisma/generated/client.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
+import Logger from '../../utils/logger.js';
 import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from '../socketEventTypes.js';
 
 const onAction: (
@@ -47,7 +48,7 @@ const onAction: (
                 onDone(true);
             })
             .catch((err) => {
-                console.error('Error checking user access for action', err);
+                Logger.error(`Error checking user access for action: ${err}`);
                 onDone(false);
             });
     }
@@ -65,33 +66,38 @@ const onAction: (
                   return sg.map((group) => group.id);
               })
         : Promise.resolve([])
-    ).then((groupIds) => {
-        return (
-            navRequest.userIds.length > 0
-                ? prisma.studentGroup
-                      .findMany({
-                          where: {
-                              AND: [
-                                  { users: { some: { userId: { in: navRequest.userIds } } } },
-                                  { users: { some: { userId: user.id, isAdmin: true } } }
-                              ]
-                          },
-                          select: { users: { select: { userId: true } } }
-                      })
-                      .then((studentGroups) => {
-                          return studentGroups
-                              .flatMap((group) => group.users.flatMap((user) => user.userId))
-                              .filter((id) => navRequest.userIds.includes(id));
-                      })
-                : Promise.resolve([])
-        ).then((userIds) => {
-            const audience = [...userIds, ...groupIds];
-            if (audience.length > 0) {
-                socket.to(audience).except(socket.id).emit(IoEvent.ACTION, navRequest.action);
-            }
-            onDone(true);
+    )
+        .then((groupIds) => {
+            return (
+                navRequest.userIds.length > 0
+                    ? prisma.studentGroup
+                          .findMany({
+                              where: {
+                                  AND: [
+                                      { users: { some: { userId: { in: navRequest.userIds } } } },
+                                      { users: { some: { userId: user.id, isAdmin: true } } }
+                                  ]
+                              },
+                              select: { users: { select: { userId: true } } }
+                          })
+                          .then((studentGroups) => {
+                              return studentGroups
+                                  .flatMap((group) => group.users.flatMap((user) => user.userId))
+                                  .filter((id) => navRequest.userIds.includes(id));
+                          })
+                    : Promise.resolve([])
+            ).then((userIds) => {
+                const audience = [...userIds, ...groupIds];
+                if (audience.length > 0) {
+                    socket.to(audience).except(socket.id).emit(IoEvent.ACTION, navRequest.action);
+                }
+                onDone(true);
+            });
+        })
+        .catch((error) => {
+            Logger.error(`Error checking room access for action: ${error}`);
+            onDone(false);
         });
-    });
 };
 
 export default onAction;

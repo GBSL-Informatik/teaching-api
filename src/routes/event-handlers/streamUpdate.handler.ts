@@ -33,25 +33,52 @@ const onStreamUpdate: (
     socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
 };
 
-// is only for dynamic rooms (e.g. text message room) where no shared student group is available.
-export const onStreamDynamicRoomUpdate: (
-    roomId: string,
-    socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
-) => ClientToServerEvents[IoClientEvent.STREAM_UPDATE] = (roomId, socket) => (payload) => {
-    if (roomId !== payload.roomId) {
+type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
+type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
+
+const dynamicRoomStreams = new WeakMap<SocketType, Map<string, StreamListener>>();
+
+/**
+ * Relays STREAM_UPDATEs of the socket to a dynamic room (e.g. a text message room) where no
+ * shared student group is available. Joining the room again keeps the single listener.
+ */
+export const startDynamicRoomStream = (socket: SocketType, roomId: string) => {
+    const streams = dynamicRoomStreams.get(socket) ?? new Map<string, StreamListener>();
+    dynamicRoomStreams.set(socket, streams);
+    if (streams.has(roomId)) {
         return;
     }
-    const pkg: ChangedDocument = {
-        data: payload.data,
-        id: payload.id,
-        updatedAt: new Date().toISOString() as unknown as Date
-    };
-    if (payload.meta) {
-        pkg.meta = payload.meta;
-    }
-    Logger.debug(`[${pkg.updatedAt}] dynamic ${pkg.id} @ room ${roomId} -> ${JSON.stringify(pkg.data)}`);
-
-    socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
+    const listener = onStreamDynamicRoomUpdate(roomId, socket);
+    streams.set(roomId, listener);
+    socket.on(IoClientEvent.STREAM_UPDATE, listener);
 };
+
+export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
+    const streams = dynamicRoomStreams.get(socket);
+    const listener = streams?.get(roomId);
+    if (!streams || !listener) {
+        return;
+    }
+    streams.delete(roomId);
+    socket.off(IoClientEvent.STREAM_UPDATE, listener);
+};
+
+const onStreamDynamicRoomUpdate: (roomId: string, socket: SocketType) => StreamListener =
+    (roomId, socket) => (payload) => {
+        if (roomId !== payload.roomId) {
+            return;
+        }
+        const pkg: ChangedDocument = {
+            data: payload.data,
+            id: payload.id,
+            updatedAt: new Date().toISOString() as unknown as Date
+        };
+        if (payload.meta) {
+            pkg.meta = payload.meta;
+        }
+        Logger.debug(`[${pkg.updatedAt}] dynamic ${pkg.id} @ room ${roomId} -> ${JSON.stringify(pkg.data)}`);
+
+        socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
+    };
 
 export default onStreamUpdate;

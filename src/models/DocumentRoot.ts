@@ -7,7 +7,7 @@ import {
     RootUserPermission,
     User
 } from '../../prisma/generated/client.js';
-import { asDocumentRootAccess, asGroupAccess, asUserAccess } from '../helpers/accessPolicy.js';
+import { asDocumentRootAccess, asGroupAccess, asUserAccess, highestAccess } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import { ApiDocument } from './Document.js';
@@ -220,6 +220,33 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 userPermissions: model.rootUserPermissions.map((p) => prepareUserPermission(p)),
                 groupPermissions: model.rootGroupPermissions.map((p) => prepareGroupPermission(p))
             };
+        },
+        /**
+         * The access of the actor itself (document root, the actor's groups and user permission),
+         * not the access of the students the actor administrates. `null` if the document root does not exist.
+         */
+        async findAccess(actor: User, id: string): Promise<Access | null> {
+            const documentRoot = await db.findUnique({
+                where: { id: id },
+                select: {
+                    access: true,
+                    rootUserPermissions: { where: { userId: actor.id }, select: { access: true } },
+                    rootGroupPermissions: {
+                        where: { studentGroup: { users: { some: { userId: actor.id } } } },
+                        select: { access: true }
+                    }
+                }
+            });
+            if (!documentRoot) {
+                return null;
+            }
+            return highestAccess(
+                new Set([
+                    documentRoot.access,
+                    ...documentRoot.rootGroupPermissions.map((p) => p.access),
+                    ...documentRoot.rootUserPermissions.map((p) => p.access)
+                ])
+            );
         },
         async getPermissions(actor: User, ids: string[]): Promise<Permissions[]> {
             if (!hasElevatedAccess(actor.role)) {

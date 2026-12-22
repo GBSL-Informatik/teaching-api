@@ -28,10 +28,6 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         }
         const user = session.user as User;
         socket.join(user.id);
-        if (!user) {
-            return socket.disconnect();
-        }
-        socket.join(user.id);
         if (user.role === Role.ADMIN) {
             socket.join(IoRoom.ADMIN);
             const rooms = [...io.sockets.adapter.rooms.keys()].map(
