@@ -1,4 +1,3 @@
-import * as Sentry from '@sentry/node';
 import dotenv from 'dotenv';
 import http from 'http';
 import app, { configure } from './app.js';
@@ -15,10 +14,6 @@ const start = async () => {
 
     configure(app);
     await StreamableGroupUserCacheStore.recreate();
-
-    if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
-        Sentry.setupExpressErrorHandler(app);
-    }
 
     server.listen(PORT || 3002, () => {
         Logger.info(`application is running at: http://localhost:${PORT}`);
