@@ -46,6 +46,34 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             return asApiRecord(model);
         },
 
+        /**
+         * returns true if the actor may receive the topic messages of the members of every group.
+         * `receivesTopicsOf` checks the same rule for each message, without a query.
+         */
+        async canSubscribeTopics(actor: User, groupIds: string[]): Promise<boolean> {
+            if (!hasElevatedAccess(actor.role)) {
+                return false;
+            }
+            const uniqueIds = [...new Set(groupIds)];
+            const membership = actor.role === Role.ADMIN ? {} : { isAdmin: true };
+            const allowedCount = await db.count({
+                where: { id: { in: uniqueIds }, users: { some: { userId: actor.id, ...membership } } }
+            });
+            return allowedCount === uniqueIds.length;
+        },
+
+        /**
+         * returns true if the group can present, the sender is a member and the actor may (still)
+         * receive its messages.
+         */
+        receivesTopicsOf(actor: User, senderId: string, groupId: string): boolean {
+            const group = StreamableGroupUserCacheStore.get(groupId);
+            if (!group?.memberIds.has(senderId)) {
+                return false;
+            }
+            return (actor.role === Role.ADMIN ? group.memberIds : group.adminIds).has(actor.id);
+        },
+
         async updateModel(
             actor: User,
             id: string,
@@ -115,6 +143,7 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
                 },
                 include: { users: { select: { userId: true, isAdmin: true } } }
             });
+            StreamableGroupUserCacheStore.setAdminRole(id, userId, isAdmin);
             return asApiRecord(result)!;
         },
 
@@ -136,7 +165,7 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
                 },
                 include: { users: { select: { userId: true, isAdmin: true } } }
             });
-            StreamableGroupUserCacheStore.get(id)?.add(userId);
+            StreamableGroupUserCacheStore.addUser(id, userId);
             return asApiRecord(result)!;
         },
 
@@ -154,7 +183,7 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
                 data: { users: { delete: { id: { userId: userId, studentGroupId: record.id } } } },
                 include: { users: { select: { userId: true, isAdmin: true } } }
             });
-            StreamableGroupUserCacheStore.get(id)?.delete(userId);
+            StreamableGroupUserCacheStore.removeUser(id, userId);
             return asApiRecord(result)!;
         },
 

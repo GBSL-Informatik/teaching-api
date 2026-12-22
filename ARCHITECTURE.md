@@ -26,7 +26,8 @@ The API is an [Express 5](https://expressjs.com/) application. Data is stored in
     │   ├── event-handlers  - handlers for client-initiated socket events
     │   ├── authConfig.ts   - access matrix: minimal role per path and method
     │   ├── router.ts       - all REST routes
-    │   └── socketEvent*.ts - socket rooms, event types and the socket connection handling
+    │   ├── socketEvent*.ts - socket rooms, event types and the socket connection handling
+    │   └── topicSubscriptions.ts - in-memory subscriptions of sockets to live topics
     ├── tests/integration   - Vitest + supertest integration tests
     ├── types               - global type augmentations (e.g. `req.user`, `res.notifications`)
     ├── utils               - logger, http errors, caches and CORS origin configuration
@@ -54,4 +55,6 @@ Documents belong to a **document root**. Access to a document root is defined on
 
 ### Real-time updates
 
-Each socket joins the rooms of its user id, its student groups, `all`, and for admins `admin`. Notifications are addressed to these rooms. Clients can join further rooms after a permission check (`joinRoom.handler.ts`), stream document updates to group members (`STREAM_UPDATE`, checked against the `StudentGroupCache`) and, as teachers, send actions to the users they administrate (`ACTION`). Event and record types in `src/routes/socketEventTypes.ts` are shared with the frontend's `src/api/IoEventTypes.ts`.
+Sockets authenticate with a one-time token in a Socket.io middleware, so only authenticated clients connect. Each socket joins the rooms of its user id, its student groups, `all`, and for admins `admin`. Notifications are addressed to these rooms. Clients can join further rooms after a permission check (`joinRoom.handler.ts`), stream document updates to group members (`STREAM_UPDATE`, checked against the `StudentGroupCache`) and, as teachers, send actions to the users they administrate (`ACTION`). Event and record types in `src/routes/socketEventTypes.ts` are shared with the frontend's `src/api/IoEventTypes.ts`.
+
+Live **topics** relay messages without storing them or knowing their content, e.g. from students to the shared screen of a teacher. Teachers subscribe a socket to a topic for groups they administrate (`SUBSCRIBE_TOPIC`, `UNSUBSCRIBE_TOPIC`). A message of any user (`PUBLISH`) is relayed as `TOPIC_MESSAGE` to the sockets subscribed for a group which has `canPresent` set and contains the sender. The subscriptions are held in memory (`topicSubscriptions.ts`), not in socket rooms, and the `StudentGroupCache` is checked for every message, so changes of a group take effect immediately.

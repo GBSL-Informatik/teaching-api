@@ -12,7 +12,8 @@ export enum IoEvent {
     CHANGED_DOCUMENT = 'CHANGED_DOCUMENT',
     DELETED_RECORD = 'DELETED_RECORD',
     CONNECTED_CLIENTS = 'CONNECTED_CLIENTS',
-    ACTION = 'ACTION'
+    ACTION = 'ACTION',
+    TOPIC_MESSAGE = 'TOPIC_MESSAGE'
 }
 
 export enum RecordType {
@@ -105,7 +106,10 @@ export enum IoClientEvent {
     JOIN_ROOM = 'JOIN_ROOM',
     LEAVE_ROOM = 'LEAVE_ROOM',
     STREAM_UPDATE = 'STREAM_UPDATE',
-    ACTION = 'ACTION'
+    ACTION = 'ACTION',
+    SUBSCRIBE_TOPIC = 'SUBSCRIBE_TOPIC',
+    UNSUBSCRIBE_TOPIC = 'UNSUBSCRIBE_TOPIC',
+    PUBLISH = 'PUBLISH'
 }
 
 export type ServerToClientEvents = {
@@ -115,6 +119,7 @@ export type ServerToClientEvents = {
     [IoEvent.CHANGED_DOCUMENT]: (message: ChangedDocument) => void;
     [IoEvent.CONNECTED_CLIENTS]: (message: ConnectedClients) => void;
     [IoEvent.ACTION]: (message: Action['action']) => void;
+    [IoEvent.TOPIC_MESSAGE]: (message: TopicMessage) => void;
 };
 
 export interface Action<T = {}> {
@@ -123,9 +128,32 @@ export interface Action<T = {}> {
     userIds: string[];
 }
 
+export interface TopicSubscription {
+    /** chosen by the client, e.g. the uuid of a page */
+    topic: string;
+    /** the student groups whose members may publish to this subscriber */
+    groupIds: string[];
+}
+
+export interface TopicPublication<T = unknown> {
+    topic: string;
+    data: T;
+}
+
+export interface TopicMessage<T = unknown> extends TopicPublication<T> {
+    /** the sender, set by the server from the socket's session, never taken from the payload */
+    userId: string;
+}
+
 export interface ClientToServerEvents {
     [IoClientEvent.JOIN_ROOM]: (roomId: string, callback: (joined: boolean) => void) => void;
     [IoClientEvent.LEAVE_ROOM]: (roomId: string, callback: (left: boolean) => void) => void;
     [IoClientEvent.ACTION]: (action: Action, callback: (ok: boolean) => void) => void;
     [IoClientEvent.STREAM_UPDATE]: (payload: StreamedDynamicDocument) => void;
+    [IoClientEvent.SUBSCRIBE_TOPIC]: (
+        subscription: TopicSubscription,
+        callback: (subscribed: boolean) => void
+    ) => void;
+    [IoClientEvent.UNSUBSCRIBE_TOPIC]: (topic: string) => void;
+    [IoClientEvent.PUBLISH]: (publication: TopicPublication, callback: (receivers: number) => void) => void;
 }
