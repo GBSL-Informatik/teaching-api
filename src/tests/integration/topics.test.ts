@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
+import { MAX_MESSAGES_PER_SECOND } from '../../routes/event-handlers/publish.handler.js';
 import { IoClientEvent } from '../../routes/socketEventTypes.js';
 import { agentAs, API_URL, createTestStudentGroup, createTestUser } from './helpers.js';
 import { SocketServer, startSocketServer, TestClient } from './socketServer.js';
@@ -381,13 +382,13 @@ describe('PUBLISH', () => {
             expect(await sender.publish(TOPIC, 'x'.repeat(255 * 1024))).toBe(1);
         });
 
-        it('rejects more than 20 messages per second and socket, and stays connected', async () => {
+        it(`rejects more than ${MAX_MESSAGES_PER_SECOND} messages per second and socket, and stays connected`, async () => {
             const { sender, student } = await createSharedScreen();
             const otherSender = server.connectAs(student.id);
 
-            const sent = Array.from({ length: 25 }, () => sender.publish(TOPIC));
+            const sent = Array.from({ length: MAX_MESSAGES_PER_SECOND + 5 }, () => sender.publish(TOPIC));
             const receivers = await Promise.all(sent);
-            expect(receivers).toEqual([...Array(20).fill(1), ...Array(5).fill(0)]);
+            expect(receivers).toEqual([...Array(MAX_MESSAGES_PER_SECOND).fill(1), ...Array(5).fill(0)]);
             expect(await otherSender.publish(TOPIC)).toBe(1);
 
             await new Promise((resolve) => setTimeout(resolve, 1_100));
