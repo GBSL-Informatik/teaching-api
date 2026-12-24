@@ -41,6 +41,8 @@ FROM (
             INNER JOIN documents ON document_roots.id = documents.document_root_id
             CROSS JOIN users all_users
         WHERE documents.author_id != all_users.id
+            -- the enum orders None after RO and RW, so the CASE above does not cover access None
+            AND document_roots.access != 'None_DocumentRoot'
             AND (
                 document_roots.shared_access='RO_DocumentRoot' 
                 OR
