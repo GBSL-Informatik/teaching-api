@@ -48,16 +48,26 @@ const grant = async (documentRootId: string, userId: string, permission: Permiss
     if (!permission) {
         return;
     }
+    await grantPermission(documentRootId, userId, permission);
+};
+
+/** The ids of the created permission and, for a group permission, of its group */
+const grantPermission = async (
+    documentRootId: string,
+    userId: string,
+    permission: NonNullable<Permission>
+): Promise<{ id: string; groupId?: string }> => {
     if (permission.on === 'user') {
-        await prisma.rootUserPermission.create({
-            data: { documentRootId, userId, access: permission.access }
+        return prisma.rootUserPermission.create({
+            data: { documentRootId, userId, access: permission.access },
+            select: { id: true }
         });
-        return;
     }
     const group = await createTestStudentGroup('Permission group', [], [userId]);
-    await prisma.rootGroupPermission.create({
+    const created = await prisma.rootGroupPermission.create({
         data: { documentRootId, studentGroupId: group.id, access: permission.access }
     });
+    return { id: created.id, groupId: group.id };
 };
 
 const createDocumentOf = async (author: User, access: Access, sharedAccess: Access) => {
@@ -224,7 +234,7 @@ describe('Documents of others with own access None, see #79', () => {
             const carolDocument = await prisma.document.create({
                 data: { authorId: carol.id, documentRootId, type: 'access-test', data: { secret: 7 } }
             });
-            await grant(documentRootId, carol.id, permission);
+            const granted = await grantPermission(documentRootId, carol.id, permission);
 
             const res = await agentAs(carol.id)
                 .post(`${API_URL}/users/${carol.id}/documentRoots`)
@@ -236,13 +246,16 @@ describe('Documents of others with own access None, see #79', () => {
             expect(root.documents.map((d: { id: string }) => d.id)).toEqual([carolDocument.id]);
             expect(root.documents[0].data).toBeNull();
 
-            const ownPermission = { id: expect.any(String), access: permission.access };
             if (permission.on === 'user') {
-                expect(root.userPermissions).toEqual([{ ...ownPermission, userId: carol.id }]);
+                expect(root.userPermissions).toEqual([
+                    { id: granted.id, access: permission.access, userId: carol.id }
+                ]);
                 expect(root.groupPermissions).toEqual([]);
             } else {
                 expect(root.userPermissions).toEqual([]);
-                expect(root.groupPermissions).toEqual([{ ...ownPermission, groupId: expect.any(String) }]);
+                expect(root.groupPermissions).toEqual([
+                    { id: granted.id, access: permission.access, groupId: granted.groupId }
+                ]);
             }
         }
     );
