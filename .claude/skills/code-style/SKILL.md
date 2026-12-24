@@ -79,9 +79,21 @@ A test is only worth reviewing if it fails when the code is wrong. What to test 
 - Assert outcomes a client observes (response status and body, the rooms an event reaches, the acknowledgement), not internals such as which listener was removed.
 - Test doubles must record their inputs, so a test can check the target of a call and not just that a call happened. A fake that ignores its arguments cannot catch a wrong audience. Use `createFakeSocket` from `helpers.ts` for socket handlers.
 - Name each case: use `it.each` for the same rule across roles instead of a loop inside one `it`, so a failure names the role.
-- Keep tests type-safe: no `as any` for fakes or mock data; give the helper the right type once.
+- Keep tests type-safe: no `as any` for fakes or mock data, and no `!` to get around a type; give the helper or the case table the right type once.
+- Write expected values as literals (`{ access: Access.None_User, userId: carol.id }`). Never compute them with the same query or logic as the code under test: such an assertion passes whatever the code does.
+- Assert exactly what must hold. A fallback such as `found?.data ?? null` can accept the bug itself (a document returned without data instead of no document).
 - Let `setup.ts` restore spies (`vi.restoreAllMocks()` after each test) instead of restoring them at the end of a test, where a failing assertion skips the restore.
-- Before reporting, break each guard you test on purpose (remove a permission check, skip a filter, drop a `.catch`) and check that a test fails. If none does, the test is missing.
+- Before reporting, break each guard you test on purpose (remove a permission check, skip a filter, drop a `.catch`) and check that a test fails. If none does, the test is missing. Do the same for each assertion: one that no breakage makes fail is dead weight.
+
+### Clean up before reporting
+
+Review your new tests as a senior reviewer would, and cut them down before reporting:
+
+- Drop a test that only repeats what an existing test (an access matrix, another endpoint's test) already covers, or that exercises code the change does not touch.
+- Prefer tightening an existing assertion over adding a new test next to it.
+- Keep a new test only for a path the existing ones cannot reach, and say in a one-line comment which path that is.
+- Merge tests with the same setup and rule into one `it.each` table, with no setup that only undoes itself (creating a record to delete it).
+- Report what you dropped and why, and what the remaining tests protect.
 
 For example, this test of `ACTION` checks who receives the action, not only that something was sent:
 
