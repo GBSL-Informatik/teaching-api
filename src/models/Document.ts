@@ -1,12 +1,10 @@
 import { type JsonObject } from '@prisma/client/runtime/client';
 import { Access, Document as DbDocument, Prisma, PrismaClient, User } from '../../prisma/generated/client.js';
-import { highestAccess, NoneAccess, RWAccess } from '../helpers/accessPolicy.js';
+import { accessToOthers, highestAccess, NoneAccess, RWAccess } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import Logger from '../utils/logger.js';
 import DocumentRoot, { AccessCheckableDocumentRoot } from './DocumentRoot.js';
-import { ApiGroupPermission } from './RootGroupPermission.js';
-import { ApiUserPermission } from './RootUserPermission.js';
 import { hasElevatedAccess, Role, whereStudentGroupAccess } from './User.js';
 
 type AccessCheckableDocument = DbDocument & { documentRoot: AccessCheckableDocumentRoot };
@@ -24,24 +22,18 @@ export interface UniquenessConstraints {
     uniqOnParent?: string | null;
 }
 
-const extractPermission = (actorId: string, document: AccessCheckableDocument): Access | null => {
-    const hasBaseAccess =
-        document.authorId === actorId || !NoneAccess.has(document.documentRoot.sharedAccess);
-    if (!hasBaseAccess) {
-        return null;
-    }
-
-    const permissions = new Set([
-        document.documentRoot.access,
-        ...document.documentRoot.rootGroupPermissions.map((p) => p.access),
-        ...document.documentRoot.rootUserPermissions.map((p) => p.access)
-    ]);
-    const usersPermission = highestAccess(permissions);
+const extractPermission = (actorId: string, document: AccessCheckableDocument): Access => {
+    const ownAccess = highestAccess(
+        new Set([
+            document.documentRoot.access,
+            ...document.documentRoot.rootGroupPermissions.map((p) => p.access),
+            ...document.documentRoot.rootUserPermissions.map((p) => p.access)
+        ])
+    );
     if (document.authorId === actorId) {
-        return usersPermission;
+        return ownAccess;
     }
-
-    return highestAccess(new Set([document.documentRoot.sharedAccess]), usersPermission);
+    return accessToOthers(ownAccess, document.documentRoot.sharedAccess);
 };
 
 export const cleanupDocument = (doc: ApiDocument) => {
@@ -65,7 +57,8 @@ export const prepareDocument = (actorId: string, document: AccessCheckableDocume
         return null;
     }
     const permission = extractPermission(actorId, document);
-    if (!permission) {
+    // not even author and timestamps of others' documents without access, see #77
+    if (document.authorId !== actorId && NoneAccess.has(permission)) {
         return null;
     }
     const model: ApiDocument = cleanupDocument({ ...document });
@@ -78,12 +71,6 @@ export const prepareDocument = (actorId: string, document: AccessCheckableDocume
 type Response<T> = {
     model: T;
     exists?: boolean; // wheter the model already existed and was returned instead of created
-    permissions: {
-        access: Access;
-        sharedAccess: Access;
-        group: ApiGroupPermission[];
-        user: ApiUserPermission[];
-    };
 };
 
 function Document(db: PrismaClient['document']) {
@@ -186,7 +173,7 @@ function Document(db: PrismaClient['document']) {
                             ...enforcedMain,
                             documentRoot: cleanupRoot
                         });
-                        if (!permission || !RWAccess.has(permission)) {
+                        if (!RWAccess.has(permission)) {
                             throw new HTTP403Error('Insufficient access permission');
                         }
                         // heuristic: use the doc with the biggest data size and delete the rest
@@ -277,15 +264,7 @@ function Document(db: PrismaClient['document']) {
                     }
                 });
             }
-            return {
-                model: model.model.document,
-                permissions: {
-                    access: documentRoot.access,
-                    sharedAccess: documentRoot.sharedAccess,
-                    group: documentRoot.groupPermissions,
-                    user: documentRoot.userPermissions
-                }
-            };
+            return { model: model.model.document };
         },
 
         async updateModel(
@@ -327,15 +306,7 @@ function Document(db: PrismaClient['document']) {
              */
             const model = (await db.update({
                 where: { id: id },
-                data: { data: docData },
-                include: {
-                    documentRoot: {
-                        include: {
-                            rootGroupPermissions: { select: { access: true, studentGroupId: true } },
-                            rootUserPermissions: { select: { access: true, userId: true } }
-                        }
-                    }
-                }
+                data: { data: docData }
             })) satisfies DbDocument;
             return model;
         },
@@ -354,15 +325,7 @@ function Document(db: PrismaClient['document']) {
             }
 
             const model = (await db.delete({
-                where: { id: id },
-                include: {
-                    documentRoot: {
-                        include: {
-                            rootGroupPermissions: { select: { access: true, studentGroupId: true } },
-                            rootUserPermissions: { select: { access: true, userId: true } }
-                        }
-                    }
-                }
+                where: { id: id }
             })) satisfies DbDocument;
             return model;
         },
@@ -377,15 +340,7 @@ function Document(db: PrismaClient['document']) {
             }
             const model = await db.update({
                 where: { id: id },
-                data: update,
-                include: {
-                    documentRoot: {
-                        include: {
-                            rootGroupPermissions: { select: { access: true, studentGroupId: true } },
-                            rootUserPermissions: { select: { access: true, userId: true } }
-                        }
-                    }
-                }
+                data: update
             });
             return model;
         },

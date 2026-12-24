@@ -7,7 +7,14 @@ import {
     RootUserPermission,
     User
 } from '../../prisma/generated/client.js';
-import { asDocumentRootAccess, asGroupAccess, asUserAccess, highestAccess } from '../helpers/accessPolicy.js';
+import {
+    accessToOthers,
+    asDocumentRootAccess,
+    asGroupAccess,
+    asUserAccess,
+    highestAccess,
+    NoneAccess
+} from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import { ApiDocument } from './Document.js';
@@ -60,6 +67,39 @@ const prepareGroupPermission = (
 
 const prepareUserPermission = (permission: Omit<RootUserPermission, 'documentRootId'>): ApiUserPermission => {
     return { id: permission.id, access: permission.access, userId: permission.userId };
+};
+
+/** People who may receive documents of a document root: everyone connected, or the listed users. */
+export interface Readers {
+    everyone: boolean;
+    userIds: string[];
+}
+
+type DocumentRootWithAllPermissions = DbDocumentRoot & {
+    rootUserPermissions: RootUserPermission[];
+    rootGroupPermissions: (RootGroupPermission & { studentGroup: { users: { userId: string }[] } })[];
+};
+
+/** Resolves the own access of each person: the user permission, otherwise the group permission, otherwise the root's. */
+const ownAccessResolver = (documentRoot: DocumentRootWithAllPermissions) => {
+    const groupAccesses = new Map<string, Access[]>();
+    documentRoot.rootGroupPermissions.forEach((permission) => {
+        permission.studentGroup.users.forEach(({ userId }) => {
+            groupAccesses.set(userId, [...(groupAccesses.get(userId) ?? []), permission.access]);
+        });
+    });
+    const userAccesses = new Map(documentRoot.rootUserPermissions.map((p) => [p.userId, p.access]));
+
+    return (userId: string): Access => {
+        const userAccess = userAccesses.get(userId);
+        return highestAccess(
+            new Set([
+                documentRoot.access,
+                ...(groupAccesses.get(userId) ?? []),
+                ...(userAccess ? [userAccess] : [])
+            ])
+        );
+    };
 };
 
 const { ADMIN_USER_GROUP_ID } = process.env;
@@ -248,6 +288,44 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 ])
             );
         },
+        /**
+         * Who may receive documents of the given author in this document root, live through sockets (#77).
+         * Without an author, only those who may read documents of others.
+         */
+        async findReaders(id: string, authorId?: string): Promise<Readers> {
+            const documentRoot = await db.findUnique({
+                where: { id: id },
+                include: {
+                    rootUserPermissions: true,
+                    rootGroupPermissions: {
+                        include: { studentGroup: { select: { users: { select: { userId: true } } } } }
+                    }
+                }
+            });
+            if (!documentRoot) {
+                return { everyone: false, userIds: [] };
+            }
+            const ownAccessOf = ownAccessResolver(documentRoot);
+            const othersReaders = await this._findReadersOfOthers(documentRoot, ownAccessOf);
+            if (!authorId) {
+                return othersReaders;
+            }
+
+            const author = NoneAccess.has(ownAccessOf(authorId)) ? [] : [authorId];
+            const teachers = await prisma.user.findMany({
+                where: {
+                    role: Role.TEACHER,
+                    studentGroups: {
+                        some: { isAdmin: true, studentGroup: { users: { some: { userId: authorId } } } }
+                    }
+                },
+                select: { id: true }
+            });
+            return {
+                everyone: othersReaders.everyone,
+                userIds: [...author, ...teachers.map((t) => t.id), ...othersReaders.userIds]
+            };
+        },
         async getPermissions(actor: User, ids: string[]): Promise<Permissions[]> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
@@ -294,6 +372,35 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 }
             });
             return model;
+        },
+        async _findReadersOfOthers(
+            documentRoot: DocumentRootWithAllPermissions,
+            ownAccessOf: (userId: string) => Access
+        ): Promise<Readers> {
+            if (NoneAccess.has(documentRoot.sharedAccess)) {
+                return { everyone: false, userIds: [] };
+            }
+            const someoneHasNoAccess =
+                NoneAccess.has(documentRoot.access) ||
+                documentRoot.rootUserPermissions.some((p) => NoneAccess.has(p.access)) ||
+                documentRoot.rootGroupPermissions.some((p) => NoneAccess.has(p.access));
+            if (!someoneHasNoAccess) {
+                return { everyone: true, userIds: [] };
+            }
+
+            // excluding the rooms of those without access is not enough: a group room also holds its teachers
+            const candidateIds = NoneAccess.has(documentRoot.access)
+                ? [
+                      ...documentRoot.rootUserPermissions.map((p) => p.userId),
+                      ...documentRoot.rootGroupPermissions.flatMap((p) =>
+                          p.studentGroup.users.map((u) => u.userId)
+                      )
+                  ]
+                : (await prisma.user.findMany({ select: { id: true } })).map((u) => u.id);
+            const readerIds = candidateIds.filter(
+                (userId) => !NoneAccess.has(accessToOthers(ownAccessOf(userId), documentRoot.sharedAccess))
+            );
+            return { everyone: false, userIds: [...new Set(readerIds)] };
         },
         async _checkAdminUserGroup(): Promise<boolean> {
             if (!ADMIN_USER_GROUP_ID || ADMIN_USER_GROUP.checked) {

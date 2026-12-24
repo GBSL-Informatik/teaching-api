@@ -1,5 +1,5 @@
 import { RequestHandler } from 'express';
-import { NoneAccess, RO_RW_DocumentRootAccess } from '../helpers/accessPolicy.js';
+import readerRooms from '../helpers/readerRooms.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
 import { hasElevatedAccess } from '../models/User.js';
@@ -74,26 +74,12 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
     });
 
     if (!exists) {
-        /**
-         * Notifications to
-         * - the user who created the document
-         * - users with ro/rw access to the document root
-         * - student groups with ro/rw access to the document root
-         */
-        const groupIds = documentRoot.groupPermissions
-            .filter((p) => !NoneAccess.has(p.access))
-            .map((p) => p.groupId);
-        const userIds = documentRoot.userPermissions
-            .filter((p) => !NoneAccess.has(p.access))
-            .map((p) => p.userId);
-        const sharedAccess = RO_RW_DocumentRootAccess.has(documentRoot.sharedAccess)
-            ? IoRoom.ALL
-            : IoRoom.ADMIN;
+        const readers = await DocumentRoot.findReaders(documentRoot.id);
         res.notifications = [
             {
                 event: IoEvent.NEW_RECORD,
                 message: { type: RecordType.DocumentRoot, record: documentRoot },
-                to: [...groupIds, ...userIds, sharedAccess, (req as any).user!.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
+                to: readerRooms((req as any).user!, readers)
             }
         ];
     }
@@ -134,17 +120,15 @@ export const permissions: RequestHandler<any, any, { documentRootIds: string[] }
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
+    // the readers are only known before the document root is deleted
+    const readers = await DocumentRoot.findReaders(req.params.id);
     const model = await DocumentRoot.deleteModel((req as any).user!, req.params.id);
 
     res.notifications = [
         {
             event: IoEvent.DELETED_RECORD,
             message: { type: RecordType.DocumentRoot, id: model.id },
-            to: [
-                ...model.rootGroupPermissions.map((p) => p.studentGroupId),
-                ...model.rootUserPermissions.map((u) => u.userId),
-                RO_RW_DocumentRootAccess.has(model.sharedAccess) ? IoRoom.ALL : IoRoom.ADMIN
-            ]
+            to: readerRooms((req as any).user!, readers)
         }
     ];
     res.json(model);
