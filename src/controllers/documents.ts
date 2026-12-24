@@ -1,12 +1,12 @@
 import type { JsonObject } from '@prisma/client/runtime/client';
 import { RequestHandler } from 'express';
 import { Document as DbDocument, Prisma } from '../../prisma/generated/client.js';
-import { NoneAccess, RO_RW_DocumentRootAccess, RWAccess } from '../helpers/accessPolicy.js';
+import { NoneAccess, RWAccess } from '../helpers/accessPolicy.js';
+import readerRooms from '../helpers/readerRooms.js';
 import Document, { ApiDocument, cleanupDocument, UniquenessConstraints } from '../models/Document.js';
 import DocumentRoot from '../models/DocumentRoot.js';
 import prisma from '../prisma.js';
 import { ChangedDocument, IoEvent, RecordType } from '../routes/socketEventTypes.js';
-import { IoRoom } from '../routes/socketEvents.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 
 export const find: RequestHandler<{ id: string }> = async (req, res, next) => {
@@ -22,7 +22,7 @@ export const create: RequestHandler<any, any, DbDocument, { onBehalfOf?: 'true' 
     const { type, documentRootId, data, parentId, uniqOnRoot, uniqOnParent } = req.body;
     const { onBehalfOf } = req.query;
     const onBehalfUserId = onBehalfOf === 'true' ? req.body.authorId : undefined;
-    const { model, permissions, exists } = await Document.createModel(
+    const { model, exists } = await Document.createModel(
         (req as any).user!,
         type,
         documentRootId,
@@ -49,36 +49,19 @@ export const create: RequestHandler<any, any, DbDocument, { onBehalfOf?: 'true' 
                 };
                 const doc = existing?.documents.find(isExisting);
                 if (doc) {
-                    return {
-                        model: cleanupDocument(doc),
-                        exists: true,
-                        permissions: {
-                            access: existing!.access,
-                            user: existing!.userPermissions,
-                            group: existing!.groupPermissions,
-                            sharedAccess: existing!.sharedAccess
-                        }
-                    };
+                    return { model: cleanupDocument(doc), exists: true };
                 }
                 throw new HTTP403Error('Unique constraint violation');
             });
         }
         throw err;
     });
-    /**
-     * Notifications to
-     * - the user who created the document
-     * - users with ro/rw access to the document root
-     * - student groups with ro/rw access to the document root
-     */
-    const groupIds = permissions.group.filter((p) => !NoneAccess.has(p.access)).map((p) => p.groupId);
-    const userIds = permissions.user.filter((p) => !NoneAccess.has(p.access)).map((p) => p.userId);
-    const sharedAccess = RO_RW_DocumentRootAccess.has(permissions.sharedAccess) ? IoRoom.ALL : IoRoom.ADMIN;
+    const readers = await DocumentRoot.findReaders(model.documentRootId, model.authorId);
     res.notifications = [
         {
             event: IoEvent.NEW_RECORD,
             message: { type: RecordType.Document, record: model },
-            to: [...groupIds, ...userIds, sharedAccess, (req as any).user!.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving,
+            to: readerRooms((req as any).user!, readers)
         }
     ];
     const status = exists ? 200 : 201;
@@ -98,30 +81,17 @@ export const update: RequestHandler<
         req.body.data,
         onBehalfOf === 'true'
     );
-    /**
-     * Notifications to
-     * - the user who updated the document
-     * - users with ro/rw access to the document root
-     * - student groups with ro/rw access to the document root
-     */
     const change: ChangedDocument = {
         id: model.id,
         data: model.data,
         updatedAt: model.updatedAt
     };
-    const groupIds = model.documentRoot.rootGroupPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.studentGroupId);
-    const userIds = model.documentRoot.rootUserPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.userId);
-    const sharedAccess = RO_RW_DocumentRootAccess.has(model.documentRoot.sharedAccess) ? [IoRoom.ALL] : [];
-
+    const readers = await DocumentRoot.findReaders(model.documentRootId, model.authorId);
     res.notifications = [
         {
             event: IoEvent.CHANGED_DOCUMENT,
             message: change,
-            to: [...groupIds, ...sharedAccess, ...userIds, IoRoom.ADMIN, (req as any).user!.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
+            to: readerRooms((req as any).user!, readers)
         }
     ];
 
@@ -145,20 +115,14 @@ export const updateConstraints: RequestHandler<
         throw new HTTP403Error('No valid constraints to update');
     }
     const model = await Document.updateConstraints((req as any).user!, req.params.id, change);
-    const groupIds = model.documentRoot.rootGroupPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.studentGroupId);
-    const userIds = model.documentRoot.rootUserPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.userId);
-    const sharedAccess = RO_RW_DocumentRootAccess.has(model.documentRoot.sharedAccess) ? [IoRoom.ALL] : [];
+    const readers = await DocumentRoot.findReaders(model.documentRootId, model.authorId);
 
     const updated = cleanupDocument(model);
     res.notifications = [
         {
             event: IoEvent.CHANGED_RECORD,
             message: { type: RecordType.Document, record: updated },
-            to: [...groupIds, ...sharedAccess, ...userIds, IoRoom.ADMIN, (req as any).user!.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
+            to: readerRooms((req as any).user!, readers)
         }
     ];
     res.status(200).json(updated);
@@ -221,42 +185,9 @@ export const linkTo: RequestHandler<{ id: string; parentId: string }, any, any> 
             parent: {
                 connect: { id: linkTo.document.id }
             }
-        },
-        include: {
-            documentRoot: {
-                include: {
-                    rootGroupPermissions: {
-                        select: {
-                            access: true,
-                            studentGroupId: true
-                        }
-                    },
-                    rootUserPermissions: {
-                        select: {
-                            access: true,
-                            userId: true
-                        }
-                    }
-                }
-            }
         }
     });
-    /**
-     * Notifications to
-     * - the user who updated the document
-     * - users with ro/rw access to the document root
-     * - student groups with ro/rw access to the document root
-     */
-
-    const groupIds = updated.documentRoot.rootGroupPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.studentGroupId);
-    const userIds = updated.documentRoot.rootUserPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.userId);
-    const sharedAccess = RO_RW_DocumentRootAccess.has(updated.documentRoot.sharedAccess) ? [IoRoom.ALL] : [];
-
-    delete (updated as any).documentRoot;
+    const readers = await DocumentRoot.findReaders(updated.documentRootId, updated.authorId);
     res.notifications = [
         {
             event: IoEvent.CHANGED_RECORD,
@@ -264,7 +195,7 @@ export const linkTo: RequestHandler<{ id: string; parentId: string }, any, any> 
                 type: RecordType.Document,
                 record: updated
             },
-            to: [...groupIds, ...sharedAccess, ...userIds, IoRoom.ADMIN, (req as any).user!.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
+            to: readerRooms((req as any).user!, readers)
         }
     ];
 
@@ -273,19 +204,12 @@ export const linkTo: RequestHandler<{ id: string; parentId: string }, any, any> 
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
     const model = await Document.deleteModel((req as any).user!, req.params.id);
-
-    const groupIds = model.documentRoot.rootGroupPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.studentGroupId);
-    const userIds = model.documentRoot.rootUserPermissions
-        .filter((p) => !NoneAccess.has(p.access))
-        .map((p) => p.userId);
-    const sharedAccess = RO_RW_DocumentRootAccess.has(model.documentRoot.sharedAccess) ? [IoRoom.ALL] : [];
+    const readers = await DocumentRoot.findReaders(model.documentRootId, model.authorId);
     res.notifications = [
         {
             event: IoEvent.DELETED_RECORD,
             message: { type: RecordType.Document, id: model.id },
-            to: [...groupIds, ...userIds, ...sharedAccess, IoRoom.ADMIN, (req as any).user!.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
+            to: readerRooms((req as any).user!, readers)
         }
     ];
     res.status(204).send();

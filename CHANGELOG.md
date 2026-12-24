@@ -1,4 +1,17 @@
 # Changelog
+## 24.12.2026 https://github.com/GBSL-Informatik/teaching-api/issues/77
+
+Documents of others are only readable or writable with the stricter of the own access and `shared_access` (`None` < `RO` < `RW`), in the REST endpoints, the view `view__all_document_user_permissions` (migrated automatically) and the socket events.
+
+Before deploying, check which document roots change their behaviour:
+
+```sql
+SELECT access, shared_access, count(*) FROM document_roots
+WHERE shared_access != 'None_DocumentRoot' GROUP BY 1, 2;
+```
+
+Document roots with `access = 'None_DocumentRoot'` and a shared access no longer share documents with people without a permission of their own: give them a read permission (user or group) where sharing is intended.
+
 ## 11.10.2026 https://github.com/GBSL-Informatik/teaching-api/pull/66
 
 !! Make sure to create a backup before running the migration, as you may delete documents in order to enforce the uniqueness constraints.

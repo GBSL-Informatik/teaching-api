@@ -15,10 +15,6 @@ export const ROAccess = new Set<Access | undefined>([
     Access.RO_User,
     Access.RO_StudentGroup
 ]);
-export const RO_RW_DocumentRootAccess = new Set<Access | undefined>([
-    Access.RO_DocumentRoot,
-    Access.RW_DocumentRoot
-]);
 
 export const AccessLevels = new Map<Access, number>([
     [Access.RO_DocumentRoot, 0],
@@ -59,20 +55,22 @@ export const asUserAccess = (access: Access) => {
     return AccessLevelsInverse.get((AccessLevels.get(access)! % 3) + 6)!;
 };
 
-export const highestUserAccess = (permissions: Set<Access>): Access => {
+/** The winning permission of a person: user over group over document root, None over RW over RO on one level. */
+export const highestAccess = (permissions: Set<Access>): Access => {
     if (permissions.size === 0) {
         return Access.RO_DocumentRoot;
     }
     return [...permissions].sort((a, b) => AccessLevels.get(b)! - AccessLevels.get(a)!)[0];
 };
 
-export const highestAccess = (permissions: Set<Access>, maxAccess?: Access): Access => {
-    const userAccess = highestUserAccess(permissions);
-    if (!maxAccess) {
-        return userAccess;
+/** What a person may do with documents of others: the stricter of their own and the shared access. */
+export const accessToOthers = (ownAccess: Access, sharedAccess: Access): Access => {
+    const accesses = [asDocumentRootAccess(ownAccess), asDocumentRootAccess(sharedAccess)];
+    if (accesses.includes(Access.None_DocumentRoot)) {
+        return Access.None_DocumentRoot;
     }
-    if (AccessLevels.get(userAccess)! < AccessLevels.get(maxAccess)!) {
-        return userAccess;
+    if (accesses.includes(Access.RO_DocumentRoot)) {
+        return Access.RO_DocumentRoot;
     }
-    return maxAccess;
+    return Access.RW_DocumentRoot;
 };
