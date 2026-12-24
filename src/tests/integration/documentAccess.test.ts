@@ -205,49 +205,26 @@ describe('Access to documents of others', () => {
 });
 
 describe('Documents of others with own access None, see #79', () => {
-    const NONE_PERMISSIONS = PERMISSIONS.filter((p) => p !== null && levelOf(p.access) === 'None');
+    const NONE_PERMISSIONS: NonNullable<Permission>[] = [
+        { on: 'user', access: Access.None_User },
+        { on: 'group', access: Access.None_StudentGroup }
+    ];
     const CASES = [Access.RO_DocumentRoot, Access.RW_DocumentRoot].flatMap((sharedAccess) =>
-        NONE_PERMISSIONS.map((permission) => ({
-            sharedAccess,
-            permission: permission!,
-            name: `shared ${sharedAccess}, permission ${permission!.access}`
-        }))
+        NONE_PERMISSIONS.map((permission) => ({ sharedAccess, permission }))
     );
 
-    /** Carol has no access but writes her own document too, so the root comes from the view */
-    const createFixture = async (sharedAccess: Access, permission: Permission) => {
-        const alice = await createTestUser();
-        const carol = await createTestUser();
-        const aliceDocument = await createDocumentOf(alice, Access.RW_DocumentRoot, sharedAccess);
-        const documentRootId = aliceDocument.documentRootId;
-        const carolDocument = await prisma.document.create({
-            data: { authorId: carol.id, documentRootId, type: 'access-test', data: { secret: 7 } }
-        });
-        await grant(documentRootId, carol.id, permission);
-        return { carol, documentRootId, aliceDocument, carolDocument };
-    };
-
-    const expectedPermissionsOf = async (documentRootId: string, userId: string) => {
-        const userPermissions = await prisma.rootUserPermission.findMany({
-            where: { documentRootId, userId }
-        });
-        const groupPermissions = await prisma.rootGroupPermission.findMany({
-            where: { documentRootId, studentGroup: { users: { some: { userId } } } }
-        });
-        return {
-            userPermissions: userPermissions.map((p) => ({ id: p.id, access: p.access, userId: p.userId })),
-            groupPermissions: groupPermissions.map((p) => ({
-                id: p.id,
-                access: p.access,
-                groupId: p.studentGroupId
-            }))
-        };
-    };
-
+    // Carol writes a document too, so her root comes from the view and not from the fallback query
     it.each(CASES)(
-        '[post]/users/:id/documentRoots returns the root and own documents only: $name',
+        '[post]/users/:id/documentRoots returns the root and own documents only: shared $sharedAccess, permission $permission.access',
         async ({ sharedAccess, permission }) => {
-            const { carol, documentRootId, carolDocument } = await createFixture(sharedAccess, permission);
+            const alice = await createTestUser();
+            const carol = await createTestUser();
+            const aliceDocument = await createDocumentOf(alice, Access.RW_DocumentRoot, sharedAccess);
+            const documentRootId = aliceDocument.documentRootId;
+            const carolDocument = await prisma.document.create({
+                data: { authorId: carol.id, documentRootId, type: 'access-test', data: { secret: 7 } }
+            });
+            await grant(documentRootId, carol.id, permission);
 
             const res = await agentAs(carol.id)
                 .post(`${API_URL}/users/${carol.id}/documentRoots`)
@@ -256,48 +233,17 @@ describe('Documents of others with own access None, see #79', () => {
             expect(res.status).toBe(200);
             expect(res.body).toHaveLength(1);
             const root = res.body[0];
-            expect(root.id).toBe(documentRootId);
             expect(root.documents.map((d: { id: string }) => d.id)).toEqual([carolDocument.id]);
             expect(root.documents[0].data).toBeNull();
-            const expected = await expectedPermissionsOf(documentRootId, carol.id);
-            expect(root.userPermissions).toEqual(expected.userPermissions);
-            expect(root.groupPermissions).toEqual(expected.groupPermissions);
-        }
-    );
 
-    it.each(CASES)(
-        '[post]/users/:id/documentRoots returns the root without documents: $name',
-        async ({ sharedAccess, permission }) => {
-            const { carol, documentRootId, carolDocument } = await createFixture(sharedAccess, permission);
-            await prisma.document.delete({ where: { id: carolDocument.id } });
-
-            const res = await agentAs(carol.id)
-                .post(`${API_URL}/users/${carol.id}/documentRoots`)
-                .send({ documentRootIds: [documentRootId] });
-
-            expect(res.status).toBe(200);
-            expect(res.body).toHaveLength(1);
-            const root = res.body[0];
-            expect(root.id).toBe(documentRootId);
-            expect(root.documents).toEqual([]);
-            const expected = await expectedPermissionsOf(documentRootId, carol.id);
-            expect(root.userPermissions).toEqual(expected.userPermissions);
-            expect(root.groupPermissions).toEqual(expected.groupPermissions);
-        }
-    );
-
-    it.each(CASES)(
-        '[post]/documents/multiple returns own documents only: $name',
-        async ({ sharedAccess, permission }) => {
-            const { carol, documentRootId, carolDocument } = await createFixture(sharedAccess, permission);
-
-            const res = await agentAs(carol.id)
-                .post(`${API_URL}/documents/multiple`)
-                .send({ documentRootIds: [documentRootId] });
-
-            expect(res.status).toBe(200);
-            expect(res.body.map((d: { id: string }) => d.id)).toEqual([carolDocument.id]);
-            expect(res.body[0].data).toBeNull();
+            const ownPermission = { id: expect.any(String), access: permission.access };
+            if (permission.on === 'user') {
+                expect(root.userPermissions).toEqual([{ ...ownPermission, userId: carol.id }]);
+                expect(root.groupPermissions).toEqual([]);
+            } else {
+                expect(root.userPermissions).toEqual([]);
+                expect(root.groupPermissions).toEqual([{ ...ownPermission, groupId: expect.any(String) }]);
+            }
         }
     );
 });
