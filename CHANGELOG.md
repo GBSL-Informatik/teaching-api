@@ -1,5 +1,5 @@
 # Changelog
-## 24.12.2026 https://github.com/GBSL-Informatik/teaching-api/issues/77
+## 24.12.2026 https://github.com/GBSL-Informatik/teaching-api/pull/78
 
 Documents of others are only readable or writable with the stricter of the own access and `shared_access` (`None` < `RO` < `RW`), in the REST endpoints, the view `view__all_document_user_permissions` (migrated automatically) and the socket events.
 
