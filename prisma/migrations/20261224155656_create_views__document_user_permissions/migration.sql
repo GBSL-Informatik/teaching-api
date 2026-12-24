@@ -22,7 +22,7 @@ CREATE VIEW view__document_user_permissions AS
     WHERE ranked.access_rank = 1
         AND (
             ranked.access NOT IN ('None_DocumentRoot', 'None_StudentGroup', 'None_User')
-            OR documents.author_id IS NULL
+            OR ranked.document_id IS NULL
             OR documents.author_id = ranked.user_id
         );
 

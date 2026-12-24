@@ -116,8 +116,8 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             })) as ApiDocumentRoot | null;
             if (!documentRoot) {
                 /**
-                 * The user does not have documents in the requested document root (and thus no docRoot is returned from the view).
-                 * In this case, we have to load the document root directly.
+                 * The view returns no row when the user has no documents they may see in the requested document root,
+                 * e.g. only documents of others with own access None (#79). In this case, we have to load the document root directly.
                  */
                 const docRoot = await db.findUnique({
                     where: { id: id },
@@ -171,8 +171,8 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 (id) => !documentRoots.find((docRoot) => docRoot.id === id)
             );
             /**
-             * Possibly the user does not have documents in the requested document roots (and thus no docRoot is returned above).
-             * In this case, we have to load these documentRoots too.
+             * The view returns no row for document roots without documents the user may see,
+             * e.g. only documents of others with own access None (#79). In this case, we have to load these documentRoots too.
              */
             if (missingDocumentRoots.length > 0 && !config.ignoreMissingRoots) {
                 const docRoots = await db.findMany({
