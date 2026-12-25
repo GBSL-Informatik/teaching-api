@@ -48,16 +48,26 @@ const grant = async (documentRootId: string, userId: string, permission: Permiss
     if (!permission) {
         return;
     }
+    await grantPermission(documentRootId, userId, permission);
+};
+
+/** The ids of the created permission and, for a group permission, of its group */
+const grantPermission = async (
+    documentRootId: string,
+    userId: string,
+    permission: NonNullable<Permission>
+): Promise<{ id: string; groupId?: string }> => {
     if (permission.on === 'user') {
-        await prisma.rootUserPermission.create({
-            data: { documentRootId, userId, access: permission.access }
+        return prisma.rootUserPermission.create({
+            data: { documentRootId, userId, access: permission.access },
+            select: { id: true }
         });
-        return;
     }
     const group = await createTestStudentGroup('Permission group', [], [userId]);
-    await prisma.rootGroupPermission.create({
+    const created = await prisma.rootGroupPermission.create({
         data: { documentRootId, studentGroupId: group.id, access: permission.access }
     });
+    return { id: created.id, groupId: group.id };
 };
 
 const createDocumentOf = async (author: User, access: Access, sharedAccess: Access) => {
@@ -151,7 +161,11 @@ describe('Access to documents of others', () => {
 
             expect(res.status).toBe(200);
             const found = res.body[0].documents.find((d: { id: string }) => d.id === document.id);
-            expect(found?.data ?? null).toEqual(expected === 'None' ? null : { secret: 42 });
+            if (expected === 'None') {
+                expect(found).toBeUndefined();
+                return;
+            }
+            expect(found.data).toEqual({ secret: 42 });
         });
     });
 
@@ -165,7 +179,11 @@ describe('Access to documents of others', () => {
 
             expect(res.status).toBe(200);
             const found = res.body.find((d: { id: string }) => d.id === document.id);
-            expect(found?.data ?? null).toEqual(expected === 'None' ? null : { secret: 42 });
+            if (expected === 'None') {
+                expect(found).toBeUndefined();
+                return;
+            }
+            expect(found.data).toEqual({ secret: 42 });
         });
     });
 
@@ -194,6 +212,53 @@ describe('Access to documents of others', () => {
         expect(res.status).toBe(200);
         expect(res.body?.highestPermission ? levelOf(res.body.highestPermission) : 'None').toBe(expected);
     });
+});
+
+describe('Documents of others with own access None, see #79', () => {
+    const NONE_PERMISSIONS: NonNullable<Permission>[] = [
+        { on: 'user', access: Access.None_User },
+        { on: 'group', access: Access.None_StudentGroup }
+    ];
+    const CASES = [Access.RO_DocumentRoot, Access.RW_DocumentRoot].flatMap((sharedAccess) =>
+        NONE_PERMISSIONS.map((permission) => ({ sharedAccess, permission }))
+    );
+
+    // Carol writes a document too, so her root comes from the view and not from the fallback query
+    it.each(CASES)(
+        '[post]/users/:id/documentRoots returns the root and own documents only: shared $sharedAccess, permission $permission.access',
+        async ({ sharedAccess, permission }) => {
+            const alice = await createTestUser();
+            const carol = await createTestUser();
+            const aliceDocument = await createDocumentOf(alice, Access.RW_DocumentRoot, sharedAccess);
+            const documentRootId = aliceDocument.documentRootId;
+            const carolDocument = await prisma.document.create({
+                data: { authorId: carol.id, documentRootId, type: 'access-test', data: { secret: 7 } }
+            });
+            const granted = await grantPermission(documentRootId, carol.id, permission);
+
+            const res = await agentAs(carol.id)
+                .post(`${API_URL}/users/${carol.id}/documentRoots`)
+                .send({ documentRootIds: [documentRootId] });
+
+            expect(res.status).toBe(200);
+            expect(res.body).toHaveLength(1);
+            const root = res.body[0];
+            expect(root.documents.map((d: { id: string }) => d.id)).toEqual([carolDocument.id]);
+            expect(root.documents[0].data).toBeNull();
+
+            if (permission.on === 'user') {
+                expect(root.userPermissions).toEqual([
+                    { id: granted.id, access: permission.access, userId: carol.id }
+                ]);
+                expect(root.groupPermissions).toEqual([]);
+            } else {
+                expect(root.userPermissions).toEqual([]);
+                expect(root.groupPermissions).toEqual([
+                    { id: granted.id, access: permission.access, groupId: granted.groupId }
+                ]);
+            }
+        }
+    );
 });
 
 describe('Access of the author to own documents', () => {
