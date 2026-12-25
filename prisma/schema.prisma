@@ -37,6 +37,7 @@ model User {
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
   cmsSettings                     CmsSettings?
   studentGroups                   UserStudentGroup[]                @relation("user_student_groups")
+  ownedRooms                      Room[]
 
   sessions Session[]
   accounts Account[]
@@ -191,9 +192,27 @@ model DocumentRoot {
   rootUserPermissions             RootUserPermission[]              @relation("root_user_to_document_root_permission")
   view_DocumentUserPermissions    view_DocumentUserPermissions[]
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
+  room                            Room?
 
   @@index([id], map: "document_root_id_index")
   @@map("document_roots")
+}
+
+/// A room of a list, e.g. a chat. Its content and permissions are those of the document root with the same id.
+model Room {
+  id        String   @id @db.Uuid
+  listId    String   @map("list_id") @db.Uuid
+  type      String
+  name      String
+  ownerId   String?  @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  documentRoot DocumentRoot @relation(fields: [id], references: [id], onDelete: Cascade)
+  owner        User?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([listId])
+  @@map("rooms")
 }
 
 model RootGroupPermission {

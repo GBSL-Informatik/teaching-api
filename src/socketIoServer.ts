@@ -27,6 +27,15 @@ export const getIo = () => {
     return _io;
 };
 
+/** Removes the sockets in the socket rooms `from` (e.g. user ids) from the socket room `roomId`. */
+export const leaveRoom = (from: string | string[], roomId: string) => {
+    if (from.length === 0) {
+        // `in([])` would address every socket
+        return;
+    }
+    getIo().in(from).socketsLeave(roomId);
+};
+
 export const notify = (notification: Notification, sid?: string) => {
     const io = getIo();
     const except: string[] = [];

@@ -7,6 +7,7 @@ import {
 import { asGroupAccess } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
+import DocumentRoot, { AccessChange } from './DocumentRoot.js';
 import { hasElevatedAccess, Role } from './User.js';
 
 // TODO: Consider checking existence of documentRoot / studentGroup to provide better error messages / exceptions.
@@ -44,7 +45,7 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
             documentRootId: string,
             studentGroupId: string,
             access: Access
-        ): Promise<CompleteApiGroupPermission> {
+        ): Promise<AccessChange<CompleteApiGroupPermission>> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -52,17 +53,23 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, studentGroupId);
             }
 
-            const result = await db.create({
-                data: {
-                    documentRootId: documentRootId,
-                    studentGroupId: studentGroupId,
-                    access: asGroupAccess(access)
-                }
+            return DocumentRoot.changeAccess(actor, documentRootId, async () => {
+                const result = await db.create({
+                    data: {
+                        documentRootId: documentRootId,
+                        studentGroupId: studentGroupId,
+                        access: asGroupAccess(access)
+                    }
+                });
+                return asCompleteApiRecord(result);
             });
-            return asCompleteApiRecord(result);
         },
 
-        async updateModel(actor: User, id: string, access: Access): Promise<CompleteApiGroupPermission> {
+        async updateModel(
+            actor: User,
+            id: string,
+            access: Access
+        ): Promise<AccessChange<CompleteApiGroupPermission>> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -74,11 +81,16 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, record.studentGroupId);
             }
 
-            const result = await db.update({ where: { id: id }, data: { access: asGroupAccess(access) } });
-            return asCompleteApiRecord(result);
+            return DocumentRoot.changeAccess(actor, record.documentRootId, async () => {
+                const result = await db.update({
+                    where: { id: id },
+                    data: { access: asGroupAccess(access) }
+                });
+                return asCompleteApiRecord(result);
+            });
         },
 
-        async deleteModel(actor: User, id: string): Promise<CompleteApiGroupPermission> {
+        async deleteModel(actor: User, id: string): Promise<AccessChange<CompleteApiGroupPermission>> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -90,8 +102,10 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, record.studentGroupId);
             }
 
-            const result = await db.delete({ where: { id: id } });
-            return asCompleteApiRecord(result);
+            return DocumentRoot.changeAccess(actor, record.documentRootId, async () => {
+                const result = await db.delete({ where: { id: id } });
+                return asCompleteApiRecord(result);
+            });
         }
     });
 }

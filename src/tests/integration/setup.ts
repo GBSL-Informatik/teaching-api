@@ -31,6 +31,7 @@ vi.mock('../../auth.js', () => ({
 vi.mock('../../socketIoServer.js', () => ({
     initialize: vi.fn(),
     getIo: vi.fn(),
+    leaveRoom: vi.fn(),
     notify: vi.fn()
 }));
 

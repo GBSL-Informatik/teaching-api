@@ -3,6 +3,7 @@ import {
     DocumentRoot as DbDocumentRoot,
     Document,
     PrismaClient,
+    Room,
     RootGroupPermission,
     RootUserPermission,
     User
@@ -12,14 +13,16 @@ import {
     asDocumentRootAccess,
     asGroupAccess,
     asUserAccess,
+    canManageRoom,
     highestAccess,
-    NoneAccess
+    NoneAccess,
+    ownAccess
 } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import { ApiDocument } from './Document.js';
-import { ApiGroupPermission } from './RootGroupPermission.js';
-import { ApiUserPermission } from './RootUserPermission.js';
+import type { ApiGroupPermission } from './RootGroupPermission.js';
+import type { ApiUserPermission } from './RootUserPermission.js';
 import { hasElevatedAccess, Role, whereStudentGroupAccess } from './User.js';
 
 export type ApiDocumentRoot = DbDocumentRoot & {
@@ -37,6 +40,19 @@ type Permissions = {
 };
 
 export type ApiDocumentRootWithoutDocuments = Omit<ApiDocumentRoot, 'documents'>;
+
+/** Who gained and who lost access to a room by a change of its document root's access, see #80. */
+export interface RoomMemberChange {
+    room: Room;
+    gainedIds: string[];
+    lostIds: string[];
+}
+
+export interface AccessChange<T> {
+    model: T;
+    /** `null` for document roots without a room */
+    roomMembers: RoomMemberChange | null;
+}
 
 export type AccessCheckableDocumentRoot = DbDocumentRoot & {
     rootGroupPermissions: RootGroupPermission[];
@@ -69,11 +85,33 @@ const prepareUserPermission = (permission: Omit<RootUserPermission, 'documentRoo
     return { id: permission.id, access: permission.access, userId: permission.userId };
 };
 
+export const prepareDocumentRoot = (
+    documentRoot: DbDocumentRoot & {
+        rootUserPermissions: RootUserPermission[];
+        rootGroupPermissions: RootGroupPermission[];
+    }
+): ApiDocumentRootWithoutDocuments => {
+    return {
+        id: documentRoot.id,
+        access: documentRoot.access,
+        sharedAccess: documentRoot.sharedAccess,
+        userPermissions: documentRoot.rootUserPermissions.map((p) => prepareUserPermission(p)),
+        groupPermissions: documentRoot.rootGroupPermissions.map((p) => prepareGroupPermission(p))
+    };
+};
+
 /** People who may receive documents of a document root: everyone connected, or the listed users. */
 export interface Readers {
     everyone: boolean;
     userIds: string[];
 }
+
+const WITH_ALL_PERMISSIONS = {
+    rootUserPermissions: true,
+    rootGroupPermissions: {
+        include: { studentGroup: { select: { users: { select: { userId: true } } } } }
+    }
+} as const;
 
 type DocumentRootWithAllPermissions = DbDocumentRoot & {
     rootUserPermissions: RootUserPermission[];
@@ -238,28 +276,64 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 include: { rootGroupPermissions: true, rootUserPermissions: true }
             });
 
+            return prepareDocumentRoot(model);
+        },
+        async updateModel(
+            actor: User,
+            id: string,
+            data: UpdateConfig
+        ): Promise<AccessChange<ApiDocumentRootWithoutDocuments>> {
+            return this.changeAccess(actor, id, async () => {
+                const model = await db.update({
+                    where: { id: id },
+                    data: { access: asDocumentRootAccess(data.access), sharedAccess: data.sharedAccess },
+                    include: { rootGroupPermissions: true, rootUserPermissions: true }
+                });
+                return prepareDocumentRoot(model);
+            });
+        },
+        /**
+         * Runs `write`, which changes the access to the document root. The access to the root of a room
+         * is changed by its managers only, and the result tells who gained or lost access to the room (#80).
+         */
+        async changeAccess<T>(actor: User, id: string, write: () => Promise<T>): Promise<AccessChange<T>> {
+            const room = await prisma.room.findUnique({ where: { id: id } });
+            if (!room) {
+                return { model: await write(), roomMembers: null };
+            }
+            if (!canManageRoom(actor, room)) {
+                throw new HTTP403Error('Not authorized');
+            }
+
+            const membersBefore = await this.findRoomMemberIds(room);
+            const model = await write();
+            const membersAfter = await this.findRoomMemberIds(room);
             return {
-                id: model.id,
-                access: model.access,
-                sharedAccess: model.sharedAccess,
-                userPermissions: model.rootUserPermissions.map((p) => prepareUserPermission(p)),
-                groupPermissions: model.rootGroupPermissions.map((p) => prepareGroupPermission(p))
+                model: model,
+                roomMembers: {
+                    room: room,
+                    gainedIds: membersAfter.filter((userId) => !membersBefore.includes(userId)),
+                    lostIds: membersBefore.filter((userId) => !membersAfter.includes(userId))
+                }
             };
         },
-        async updateModel(id: string, data: UpdateConfig): Promise<ApiDocumentRootWithoutDocuments> {
-            const model = await db.update({
-                where: { id: id },
-                data: { access: asDocumentRootAccess(data.access), sharedAccess: data.sharedAccess },
-                include: { rootGroupPermissions: true, rootUserPermissions: true }
+        /** Members of a room: people with own access other than None to its root, apart from its managers (#80). */
+        async findRoomMemberIds(room: Room): Promise<string[]> {
+            const documentRoot = await db.findUnique({
+                where: { id: room.id },
+                include: WITH_ALL_PERMISSIONS
             });
-
-            return {
-                id: model.id,
-                access: model.access,
-                sharedAccess: model.sharedAccess,
-                userPermissions: model.rootUserPermissions.map((p) => prepareUserPermission(p)),
-                groupPermissions: model.rootGroupPermissions.map((p) => prepareGroupPermission(p))
-            };
+            if (!documentRoot) {
+                return [];
+            }
+            const ownAccessOf = ownAccessResolver(documentRoot);
+            const candidateIds = await this._findCandidateIds(documentRoot);
+            const withAccess = candidateIds.filter((userId) => !NoneAccess.has(ownAccessOf(userId)));
+            const members = await prisma.user.findMany({
+                where: { id: { in: withAccess, not: room.ownerId ?? undefined }, role: { not: Role.ADMIN } },
+                select: { id: true }
+            });
+            return members.map((member) => member.id);
         },
         /**
          * The access of the actor itself (document root, the actor's groups and user permission),
@@ -280,28 +354,14 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             if (!documentRoot) {
                 return null;
             }
-            return highestAccess(
-                new Set([
-                    documentRoot.access,
-                    ...documentRoot.rootGroupPermissions.map((p) => p.access),
-                    ...documentRoot.rootUserPermissions.map((p) => p.access)
-                ])
-            );
+            return ownAccess(documentRoot);
         },
         /**
          * Who may receive documents of the given author in this document root, live through sockets (#77).
          * Without an author, only those who may read documents of others.
          */
         async findReaders(id: string, authorId?: string): Promise<Readers> {
-            const documentRoot = await db.findUnique({
-                where: { id: id },
-                include: {
-                    rootUserPermissions: true,
-                    rootGroupPermissions: {
-                        include: { studentGroup: { select: { users: { select: { userId: true } } } } }
-                    }
-                }
-            });
+            const documentRoot = await db.findUnique({ where: { id: id }, include: WITH_ALL_PERMISSIONS });
             if (!documentRoot) {
                 return { everyone: false, userIds: [] };
             }
@@ -344,10 +404,13 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                             actor.role === Role.ADMIN
                                 ? {}
                                 : { studentGroup: { users: { some: { userId: actor.id, isAdmin: true } } } }
-                    }
+                    },
+                    room: { select: { ownerId: true } }
                 }
             });
-            return permissions.map((p) => ({
+            // members never receive the permissions of others, see #80
+            const visible = permissions.filter((p) => !p.room || canManageRoom(actor, p.room));
+            return visible.map((p) => ({
                 id: p.id,
                 access: p.access,
                 sharedAccess: p.sharedAccess,
@@ -389,18 +452,21 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             }
 
             // excluding the rooms of those without access is not enough: a group room also holds its teachers
-            const candidateIds = NoneAccess.has(documentRoot.access)
-                ? [
-                      ...documentRoot.rootUserPermissions.map((p) => p.userId),
-                      ...documentRoot.rootGroupPermissions.flatMap((p) =>
-                          p.studentGroup.users.map((u) => u.userId)
-                      )
-                  ]
-                : (await prisma.user.findMany({ select: { id: true } })).map((u) => u.id);
+            const candidateIds = await this._findCandidateIds(documentRoot);
             const readerIds = candidateIds.filter(
                 (userId) => !NoneAccess.has(accessToOthers(ownAccessOf(userId), documentRoot.sharedAccess))
             );
             return { everyone: false, userIds: [...new Set(readerIds)] };
+        },
+        /** Everyone who may have access: with access None on the root, only those with a permission. */
+        async _findCandidateIds(documentRoot: DocumentRootWithAllPermissions): Promise<string[]> {
+            if (!NoneAccess.has(documentRoot.access)) {
+                return (await prisma.user.findMany({ select: { id: true } })).map((u) => u.id);
+            }
+            return [
+                ...documentRoot.rootUserPermissions.map((p) => p.userId),
+                ...documentRoot.rootGroupPermissions.flatMap((p) => p.studentGroup.users.map((u) => u.userId))
+            ];
         },
         async _checkAdminUserGroup(): Promise<boolean> {
             if (!ADMIN_USER_GROUP_ID || ADMIN_USER_GROUP.checked) {

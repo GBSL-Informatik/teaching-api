@@ -1,10 +1,12 @@
 import { RequestHandler } from 'express';
 import readerRooms from '../helpers/readerRooms.js';
+import { roomMemberNotifications } from '../helpers/roomNotifications.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
 import { hasElevatedAccess } from '../models/User.js';
 import { ChangedRecord, IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';
+import { leaveRoom } from '../socketIoServer.js';
 import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 
 export const findMultipleFor: RequestHandler<
@@ -89,22 +91,27 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const model = await DocumentRoot.updateModel(req.params.id, req.body);
+    const { model, roomMembers } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
+    leaveRoom(roomMembers?.lostIds ?? [], model.id);
 
     /**
      * Notifications to All users since the document root is a global entity.
      * --> even with restricted access, the document root can be seen by all users.
+     * The root of a room holds the permissions of its members: only its managers get it (#80, D5).
      */
     const change: ChangedRecord<RecordType.DocumentRoot> = {
         type: RecordType.DocumentRoot,
         record: model
     };
+    const roomOwner = roomMembers?.room.ownerId;
+    const receivers = roomMembers ? [IoRoom.ADMIN, ...(roomOwner ? [roomOwner] : [])] : [IoRoom.ALL];
     res.notifications = [
         {
             event: IoEvent.CHANGED_RECORD,
             message: change,
-            to: [IoRoom.ALL]
-        }
+            to: receivers
+        },
+        ...roomMemberNotifications(roomMembers)
     ];
 
     res.status(204).send();

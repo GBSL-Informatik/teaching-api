@@ -65,7 +65,8 @@ export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
 
 const onStreamDynamicRoomUpdate: (roomId: string, socket: SocketType) => StreamListener =
     (roomId, socket) => (payload) => {
-        if (roomId !== payload.roomId) {
+        // a socket removed from the room when its user lost access must stop streaming to it (#80)
+        if (roomId !== payload.roomId || !socket.rooms.has(roomId)) {
             return;
         }
         const pkg: ChangedDocument = {
