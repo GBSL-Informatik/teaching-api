@@ -14,7 +14,7 @@ const onStreamUpdate: (
     user: User,
     socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
 ) => ClientToServerEvents[IoClientEvent.STREAM_UPDATE] = (user, socket) => (payload) => {
-    if (!StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)) {
+    if (!StreamableGroupUserCacheStore.get(payload.roomId)?.memberIds.has(user.id)) {
         return;
     }
     const pkg: ChangedDocument = {

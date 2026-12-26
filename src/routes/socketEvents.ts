@@ -9,8 +9,12 @@ import Logger from '../utils/logger.js';
 import onAction from './event-handlers/action.handler.js';
 import onJoinRoom from './event-handlers/joinRoom.handler.js';
 import onLeaveRoom from './event-handlers/leaveRoom.handler.js';
+import onPublish from './event-handlers/publish.handler.js';
 import onStreamUpdate from './event-handlers/streamUpdate.handler.js';
+import onSubscribeTopic from './event-handlers/subscribeTopic.handler.js';
+import onUnsubscribeTopic from './event-handlers/unsubscribeTopic.handler.js';
 import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from './socketEventTypes.js';
+import { TopicSubscriptionStore } from './topicSubscriptions.js';
 
 export enum IoRoom {
     ADMIN = 'admin',
@@ -18,15 +22,21 @@ export enum IoRoom {
 }
 
 const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
-    io.on('connection', async (socket) => {
+    io.use(async (socket, next) => {
         const token = socket.handshake.auth.token;
 
         const session = await auth.api.verifyOneTimeToken({ body: { token } }).catch(() => null);
 
         if (!session?.user) {
-            return socket.disconnect();
+            return next(new Error('Unauthorized'));
         }
-        const user = session.user as User;
+        socket.data.user = session.user;
+        next();
+    });
+
+    // register all handlers before the first await: clients may send events right after connecting
+    io.on('connection', async (socket) => {
+        const user = socket.data.user as User;
         socket.join(user.id);
         if (user.role === Role.ADMIN) {
             socket.join(IoRoom.ADMIN);
@@ -42,6 +52,10 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         socket.on(IoClientEvent.JOIN_ROOM, onJoinRoom(user, socket));
         socket.on(IoClientEvent.LEAVE_ROOM, onLeaveRoom(user, socket));
         socket.on(IoClientEvent.STREAM_UPDATE, onStreamUpdate(user, socket));
+        socket.on(IoClientEvent.SUBSCRIBE_TOPIC, onSubscribeTopic(user, socket));
+        socket.on(IoClientEvent.UNSUBSCRIBE_TOPIC, onUnsubscribeTopic(user, socket));
+        socket.on(IoClientEvent.PUBLISH, onPublish(user, socket));
+        socket.on('disconnect', () => TopicSubscriptionStore.removeSocket(socket));
         const groups = await StudentGroup.all(user);
         const groupIds = groups.map((group) => group.id);
         if (groupIds.length > 0) {

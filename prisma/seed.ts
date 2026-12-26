@@ -1,3 +1,4 @@
+import { hashPassword } from 'better-auth/crypto';
 import prisma from '../src/prisma.js';
 import { documentRoots as seedDocumentRoots } from './seed-files/document-roots.js';
 import { documents as seedDocuments } from './seed-files/documents.js';
@@ -9,7 +10,7 @@ import {
 } from './seed-files/student-groups.js';
 import { FOO_BAR_ID, TEST_USER_ID, users as seedUsers } from './seed-files/users.js';
 
-const { USER_ID, USER_EMAIL } = process.env;
+const { USER_ID, USER_EMAIL, SEED_USER_PASSWORD } = process.env;
 
 async function main() {
     if (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'test') {
@@ -25,6 +26,7 @@ async function main() {
         }))
     });
     console.log('Created users:\n' + seedUsers.map((u) => `- ${u.email}`).join('\n'));
+    await createPasswordLogins();
 
     const documentRoots = await prisma.documentRoot.createMany({
         data: seedDocumentRoots
@@ -112,6 +114,30 @@ async function main() {
             }
         });
     }
+}
+
+/** Lets every seeded user sign in with their email and SEED_USER_PASSWORD, in local development only. */
+async function createPasswordLogins() {
+    if (process.env.NODE_ENV !== 'development') {
+        return;
+    }
+    if (!SEED_USER_PASSWORD) {
+        console.log('SEED_USER_PASSWORD is not set: the users have no email/password login');
+        return;
+    }
+    const password = await hashPassword(SEED_USER_PASSWORD);
+    const users = await prisma.user.findMany({
+        where: { email: { in: seedUsers.map((user) => user.email.toLowerCase()) } }
+    });
+    await prisma.account.createMany({
+        data: users.map((user) => ({
+            providerId: 'credential',
+            accountId: user.id,
+            userId: user.id,
+            password
+        }))
+    });
+    console.log('The users can sign in with their email and SEED_USER_PASSWORD');
 }
 
 main()

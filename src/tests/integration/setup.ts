@@ -22,6 +22,12 @@ vi.mock('../../auth.js', () => ({
                 }
                 return { user, session: { id: 'test-session', userId: user.id } };
             },
+            // the one-time token of a socket is the user id, see `connectAs` in ./socketServer.ts
+            verifyOneTimeToken: async ({ body }: { body: { token: string } }) => {
+                const { default: testPrisma } = await import('../../prisma.js');
+                const user = await testPrisma.user.findUniqueOrThrow({ where: { id: body.token } });
+                return { user, session: { id: 'test-session', userId: user.id } };
+            },
             setUserPassword: vi.fn(async () => ({ status: true }))
         }
     }

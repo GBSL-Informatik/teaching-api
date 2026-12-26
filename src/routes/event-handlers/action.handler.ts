@@ -10,10 +10,11 @@ const onAction: (
     socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
 ) => ClientToServerEvents[IoClientEvent.ACTION] = (user, socket) => (navRequest, onDone) => {
     if (user.role === Role.ADMIN) {
-        socket
-            .to([...navRequest.roomIds, ...navRequest.userIds])
-            .except(socket.id)
-            .emit(IoEvent.ACTION, navRequest.action);
+        const audience = [...navRequest.roomIds, ...navRequest.userIds];
+        // socket.to([]) would send to every client
+        if (audience.length > 0) {
+            socket.to(audience).except(socket.id).emit(IoEvent.ACTION, navRequest.action);
+        }
         return onDone(true);
     }
     if (navRequest.roomIds.length === 0) {
