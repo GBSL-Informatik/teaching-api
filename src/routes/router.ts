@@ -29,6 +29,7 @@ import {
     create as createRoom,
     destroy as deleteRoom,
     find as findRoom,
+    permissions as roomPermissions,
     update as updateRoom
 } from '../controllers/rooms.js';
 import {
@@ -92,6 +93,7 @@ router.delete('/documentRoots/:id', deleteDocumentRoot);
 router.get('/rooms', allRooms);
 router.post('/rooms', createRoom);
 router.get('/rooms/:id', findRoom);
+router.get('/rooms/:id/permissions', roomPermissions);
 router.put('/rooms/:id', updateRoom);
 router.delete('/rooms/:id', deleteRoom);
 

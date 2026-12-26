@@ -4,7 +4,11 @@ import { accessToOthers, canManageRoom, NoneAccess, ownAccess } from '../helpers
 import { createDataExtractor } from '../helpers/dataExtractor.js';
 import prisma from '../prisma.js';
 import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
-import DocumentRoot, { ApiDocumentRoot, prepareDocumentRoot } from './DocumentRoot.js';
+import DocumentRoot, {
+    ApiDocumentRoot,
+    ApiDocumentRootWithoutDocuments,
+    prepareDocumentRoot
+} from './DocumentRoot.js';
 import { hasElevatedAccess, Role } from './User.js';
 
 export interface ApiRoom {
@@ -77,6 +81,17 @@ export const prepareRoom = (room: DbRoom, canManage: boolean): ApiRoom => {
     };
 };
 
+/** Members see who else has access to a room, but not who is excluded with access None (D5). */
+export const withoutNonePermissions = (
+    documentRoot: ApiDocumentRootWithoutDocuments
+): ApiDocumentRootWithoutDocuments => {
+    return {
+        ...documentRoot,
+        userPermissions: documentRoot.userPermissions.filter((p) => !NoneAccess.has(p.access)),
+        groupPermissions: documentRoot.groupPermissions.filter((p) => !NoneAccess.has(p.access))
+    };
+};
+
 /** Managers and members find a room. People with own access None or without access do not, not even its name. */
 const canFind = (actor: User, room: RoomWithOwnPermissions) => {
     return canManageRoom(actor, room) || !NoneAccess.has(ownAccess(room.documentRoot));
@@ -112,6 +127,17 @@ function Room(db: PrismaClient['room']) {
         async findModel(actor: User, id: string): Promise<ApiRoom> {
             const room = await this._findOrThrow(actor, id);
             return prepareRoom(room, canManageRoom(actor, room));
+        },
+
+        /** The root of the room with all permissions for managers, without those with access None for members */
+        async findPermissions(actor: User, id: string): Promise<ApiDocumentRootWithoutDocuments> {
+            const room = await this._findOrThrow(actor, id);
+            const documentRoot = await prisma.documentRoot.findUniqueOrThrow({
+                where: { id: id },
+                include: { rootUserPermissions: true, rootGroupPermissions: true }
+            });
+            const permissions = prepareDocumentRoot(documentRoot);
+            return canManageRoom(actor, room) ? permissions : withoutNonePermissions(permissions);
         },
 
         /** `null` if there is no room with this id */

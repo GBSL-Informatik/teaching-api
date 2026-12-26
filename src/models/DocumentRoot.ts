@@ -16,7 +16,8 @@ import {
     canManageRoom,
     highestAccess,
     NoneAccess,
-    ownAccess
+    ownAccess,
+    RWAccess
 } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
@@ -46,6 +47,8 @@ export interface RoomMemberChange {
     room: Room;
     gainedIds: string[];
     lostIds: string[];
+    /** members who may no longer stream to the room: they lost access, or write access to documents of others */
+    lostWriterIds: string[];
 }
 
 export interface AccessChange<T> {
@@ -305,35 +308,26 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 throw new HTTP403Error('Not authorized');
             }
 
-            const membersBefore = await this.findRoomMemberIds(room);
+            const before = await this._findRoomMembers(room);
             const model = await write();
-            const membersAfter = await this.findRoomMemberIds(room);
+            const after = await this._findRoomMembers(room);
+
+            const writesAfter = (userId: string) => RWAccess.has(after.get(userId));
             return {
                 model: model,
                 roomMembers: {
                     room: room,
-                    gainedIds: membersAfter.filter((userId) => !membersBefore.includes(userId)),
-                    lostIds: membersBefore.filter((userId) => !membersAfter.includes(userId))
+                    gainedIds: [...after.keys()].filter((userId) => !before.has(userId)),
+                    lostIds: [...before.keys()].filter((userId) => !after.has(userId)),
+                    lostWriterIds: [...before.entries()]
+                        .filter(([userId, access]) => RWAccess.has(access) && !writesAfter(userId))
+                        .map(([userId]) => userId)
                 }
             };
         },
         /** Members of a room: people with own access other than None to its root, apart from its managers (#80). */
         async findRoomMemberIds(room: Room): Promise<string[]> {
-            const documentRoot = await db.findUnique({
-                where: { id: room.id },
-                include: WITH_ALL_PERMISSIONS
-            });
-            if (!documentRoot) {
-                return [];
-            }
-            const ownAccessOf = ownAccessResolver(documentRoot);
-            const candidateIds = await this._findCandidateIds(documentRoot);
-            const withAccess = candidateIds.filter((userId) => !NoneAccess.has(ownAccessOf(userId)));
-            const members = await prisma.user.findMany({
-                where: { id: { in: withAccess, not: room.ownerId ?? undefined }, role: { not: Role.ADMIN } },
-                select: { id: true }
-            });
-            return members.map((member) => member.id);
+            return [...(await this._findRoomMembers(room)).keys()];
         },
         /**
          * The access of the actor itself (document root, the actor's groups and user permission),
@@ -467,6 +461,26 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 ...documentRoot.rootUserPermissions.map((p) => p.userId),
                 ...documentRoot.rootGroupPermissions.flatMap((p) => p.studentGroup.users.map((u) => u.userId))
             ];
+        },
+        /** The members of a room, with what they may do with documents of others */
+        async _findRoomMembers(room: Room): Promise<Map<string, Access>> {
+            const documentRoot = await db.findUnique({
+                where: { id: room.id },
+                include: WITH_ALL_PERMISSIONS
+            });
+            if (!documentRoot) {
+                return new Map();
+            }
+            const ownAccessOf = ownAccessResolver(documentRoot);
+            const candidateIds = await this._findCandidateIds(documentRoot);
+            const withAccess = candidateIds.filter((userId) => !NoneAccess.has(ownAccessOf(userId)));
+            const members = await prisma.user.findMany({
+                where: { id: { in: withAccess, not: room.ownerId ?? undefined }, role: { not: Role.ADMIN } },
+                select: { id: true }
+            });
+            return new Map(
+                members.map(({ id }) => [id, accessToOthers(ownAccessOf(id), documentRoot.sharedAccess)])
+            );
         },
         async _checkAdminUserGroup(): Promise<boolean> {
             if (!ADMIN_USER_GROUP_ID || ADMIN_USER_GROUP.checked) {

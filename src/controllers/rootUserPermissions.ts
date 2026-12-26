@@ -1,10 +1,9 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { roomMemberNotifications } from '../helpers/roomNotifications.js';
+import { removeLostMembers, roomMemberNotifications } from '../helpers/roomNotifications.js';
 import RootUserPermission from '../models/RootUserPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';
-import { leaveRoom } from '../socketIoServer.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
 
 export const create: RequestHandler<
@@ -24,7 +23,7 @@ export const create: RequestHandler<
         userId,
         access
     );
-    leaveRoom(roomMembers?.lostIds ?? [], model.documentRootId);
+    removeLostMembers(roomMembers);
 
     res.notifications = [
         {
@@ -46,7 +45,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
         req.params.id,
         req.body.access
     );
-    leaveRoom(roomMembers?.lostIds ?? [], model.documentRootId);
+    removeLostMembers(roomMembers);
 
     res.notifications = [
         {
@@ -64,7 +63,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
         throw new HTTP400Error('Missing id');
     }
     const { model, roomMembers } = await RootUserPermission.deleteModel((req as any).user!, req.params.id);
-    leaveRoom(roomMembers?.lostIds ?? [], model.documentRootId);
+    removeLostMembers(roomMembers);
 
     res.notifications = [
         {

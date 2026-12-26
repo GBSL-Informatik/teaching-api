@@ -1,8 +1,11 @@
 import { RequestHandler } from 'express';
-import { roomDeletedNotifications, roomRecordNotifications } from '../helpers/roomNotifications.js';
+import {
+    closeRoom,
+    roomDeletedNotifications,
+    roomRecordNotifications
+} from '../helpers/roomNotifications.js';
 import Room, { CreateConfig, UpdateConfig } from '../models/Room.js';
 import { IoEvent } from '../routes/socketEventTypes.js';
-import { leaveRoom } from '../socketIoServer.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
 
 export const all: RequestHandler<any, any, any, { listId?: string }> = async (req, res, next) => {
@@ -16,6 +19,11 @@ export const all: RequestHandler<any, any, any, { listId?: string }> = async (re
 export const find: RequestHandler<{ id: string }> = async (req, res, next) => {
     const room = await Room.findModel(req.user!, req.params.id);
     res.json(room);
+};
+
+export const permissions: RequestHandler<{ id: string }> = async (req, res, next) => {
+    const permissions = await Room.findPermissions(req.user!, req.params.id);
+    res.json(permissions);
 };
 
 export const create: RequestHandler<any, any, CreateConfig> = async (req, res, next) => {
@@ -39,7 +47,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
     const audience = await Room.findAudience(req.params.id);
     const room = await Room.deleteModel(req.user!, req.params.id);
 
-    leaveRoom(room.id, room.id);
+    closeRoom(room.id);
     res.notifications = roomDeletedNotifications(room.id, audience);
     res.json(room);
 };

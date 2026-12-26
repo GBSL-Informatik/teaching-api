@@ -5,6 +5,7 @@ import { Access } from '../../../prisma/generated/enums.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
+import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, RecordType } from '../../routes/socketEventTypes.js';
 import { IoRoom } from '../../routes/socketEvents.js';
 import { leaveRoom, notify } from '../../socketIoServer.js';
@@ -83,6 +84,32 @@ const eventsOf = (event: IoEvent, type: RecordType = RecordType.Room) => {
 };
 
 const sorted = (...ids: string[]) => [...ids].sort();
+
+type RootPermissions = { userPermissions: { access: Access }[]; groupPermissions: { access: Access }[] };
+
+/** The accesses of the permissions of a root, user permissions first */
+const accessesOfRoot = (root: RootPermissions) => ({
+    user: root.userPermissions.map((p) => p.access).sort(),
+    group: root.groupPermissions.map((p) => p.access).sort()
+});
+
+/** The accesses of the permissions of the scene, see `createScene` */
+const accessesOf = ({ withNone }: { withNone: boolean }) => ({
+    user: withNone ? [Access.None_User, Access.RW_User, Access.RW_User] : [Access.RW_User, Access.RW_User],
+    group: withNone ? [Access.None_StudentGroup, Access.RO_StudentGroup] : [Access.RO_StudentGroup]
+});
+
+/** The accesses of the permissions in the changed root that reached this user */
+const changedRootFor = (userId: string) => {
+    const notification = vi
+        .mocked(notify)
+        .mock.calls.map(([n]) => n)
+        .find((n) => n.event === IoEvent.CHANGED_RECORD && [n.to].flat().includes(userId));
+    if (!notification || !('record' in notification.message)) {
+        return undefined;
+    }
+    return accessesOfRoot(notification.message.record as RootPermissions);
+};
 
 const joinAs = async (user: User, roomId: string) => {
     const fake = createFakeSocket();
@@ -329,6 +356,7 @@ describe('DELETE /rooms/:id', () => {
         expect(eventsOf(IoEvent.DELETED_RECORD, RecordType.DocumentRoot)).toEqual([
             { to: everyone, canManage: undefined }
         ]);
+        expect(leaveRoom).toHaveBeenCalledWith(roomId, streamRoomOf(roomId));
         expect(leaveRoom).toHaveBeenCalledWith(roomId, roomId);
     });
 });
@@ -436,7 +464,7 @@ describe('Gaining and losing access', () => {
         expect(leaveRoom).toHaveBeenCalledWith([people.roMember.id], roomId);
     });
 
-    it('sends the room to everyone who gains access by the access of the root, and the root to managers only', async () => {
+    it('sends the room to everyone who gains access by the access of the root, and the root to all who have access', async () => {
         const { people, roomId } = await createScene();
 
         const res = await agentAs(people.owner.id)
@@ -447,9 +475,54 @@ describe('Gaining and losing access', () => {
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
             { to: sorted(people.otherTeacher.id, people.stranger.id), canManage: false }
         ]);
+        const members = sorted(
+            people.rwMember.id,
+            people.roMember.id,
+            people.otherTeacher.id,
+            people.stranger.id
+        );
         expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot)).toEqual([
-            { to: sorted(IoRoom.ADMIN, people.owner.id), canManage: undefined }
+            { to: sorted(IoRoom.ADMIN, people.owner.id), canManage: undefined },
+            { to: members, canManage: undefined }
         ]);
+        expect(changedRootFor(people.rwMember.id)).toEqual(accessesOf({ withNone: false }));
+        expect(changedRootFor(people.owner.id)).toEqual(accessesOf({ withNone: true }));
+    });
+
+    // the stream of a member is stopped, but they keep receiving
+    it('stops the stream of a member whose write access is withdrawn', async () => {
+        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+        const permission = await prisma.rootUserPermission.findFirstOrThrow({
+            where: { documentRootId: roomId, userId: people.rwMember.id }
+        });
+
+        const res = await agentAs(people.admin.id)
+            .put(`${API_URL}/permissions/user/${permission.id}`)
+            .send({ access: Access.RO_User });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(leaveRoom).mock.calls).toEqual([
+            [[people.rwMember.id], streamRoomOf(roomId)],
+            [[], roomId]
+        ]);
+        expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
+    });
+});
+
+describe('GET /rooms/:id/permissions', () => {
+    it.each([
+        ...MANAGERS.map((who) => ({ who, status: 200, withNone: true })),
+        ...MEMBERS.map((who) => ({ who, status: 200, withNone: false })),
+        ...WITHOUT_ACCESS.map((who) => ({ who, status: 404, withNone: false }))
+    ])('answers $status to $who, with access None: $withNone', async ({ who, status, withNone }) => {
+        const { people, roomId } = await createScene();
+
+        const res = await agentAs(people[who].id).get(`${API_URL}/rooms/${roomId}/permissions`);
+
+        expect(res.status).toBe(status);
+        if (status === 200) {
+            expect(accessesOfRoot(res.body)).toEqual(accessesOf({ withNone }));
+        }
     });
 });
 
@@ -484,12 +557,12 @@ describe('JOIN_ROOM for rooms', () => {
         }
     );
 
-    it('stops streaming once the socket was removed from the room', async () => {
+    it('stops streaming once the socket was removed from the stream room', async () => {
         const { people, roomId } = await createScene(Access.RW_DocumentRoot);
         const { fake } = await joinAs(people.rwMember, roomId);
         fake.emit.mockClear();
 
-        fake.socket.leave(roomId);
+        fake.socket.leave(streamRoomOf(roomId));
         fake.streamUpdate(roomId);
 
         expect(fake.emit).not.toHaveBeenCalled();
