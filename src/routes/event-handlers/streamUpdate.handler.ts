@@ -36,6 +36,14 @@ const onStreamUpdate: (
 type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
 type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
 
+/**
+ * Sockets in this socket room may stream to the room `roomId`. Removing them from it stops their stream
+ * while they keep receiving, e.g. when a member's write access is withdrawn (#80).
+ */
+const STREAM_ROOM_SUFFIX = ':stream';
+export const streamRoomOf = (roomId: string) => `${roomId}${STREAM_ROOM_SUFFIX}`;
+export const isStreamRoom = (room: string) => room.endsWith(STREAM_ROOM_SUFFIX);
+
 const dynamicRoomStreams = new WeakMap<SocketType, Map<string, StreamListener>>();
 
 /**
@@ -45,6 +53,7 @@ const dynamicRoomStreams = new WeakMap<SocketType, Map<string, StreamListener>>(
 export const startDynamicRoomStream = (socket: SocketType, roomId: string) => {
     const streams = dynamicRoomStreams.get(socket) ?? new Map<string, StreamListener>();
     dynamicRoomStreams.set(socket, streams);
+    socket.join(streamRoomOf(roomId));
     if (streams.has(roomId)) {
         return;
     }
@@ -56,6 +65,7 @@ export const startDynamicRoomStream = (socket: SocketType, roomId: string) => {
 export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
     const streams = dynamicRoomStreams.get(socket);
     const listener = streams?.get(roomId);
+    socket.leave(streamRoomOf(roomId));
     if (!streams || !listener) {
         return;
     }
@@ -65,7 +75,7 @@ export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
 
 const onStreamDynamicRoomUpdate: (roomId: string, socket: SocketType) => StreamListener =
     (roomId, socket) => (payload) => {
-        if (roomId !== payload.roomId) {
+        if (roomId !== payload.roomId || !socket.rooms.has(streamRoomOf(roomId))) {
             return;
         }
         const pkg: ChangedDocument = {

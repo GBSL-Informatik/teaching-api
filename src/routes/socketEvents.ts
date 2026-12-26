@@ -9,7 +9,7 @@ import Logger from '../utils/logger.js';
 import onAction from './event-handlers/action.handler.js';
 import onJoinRoom from './event-handlers/joinRoom.handler.js';
 import onLeaveRoom from './event-handlers/leaveRoom.handler.js';
-import onStreamUpdate from './event-handlers/streamUpdate.handler.js';
+import onStreamUpdate, { isStreamRoom } from './event-handlers/streamUpdate.handler.js';
 import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from './socketEventTypes.js';
 
 export enum IoRoom {
@@ -61,7 +61,11 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         Logger.info(`Socket.io reconnect ${socket.id}`);
     });
 
+    // stream rooms only mark who may stream to a room, their size is of no interest
     io.of('/').adapter.on('join-room', (room, id) => {
+        if (isStreamRoom(room)) {
+            return;
+        }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
             rooms: [[room, size]],
@@ -69,6 +73,9 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         });
     });
     io.of('/').adapter.on('leave-room', (room, id) => {
+        if (isStreamRoom(room)) {
+            return;
+        }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
             rooms: [[room, size]],

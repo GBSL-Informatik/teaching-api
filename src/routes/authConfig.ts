@@ -54,6 +54,13 @@ const authConfig: Config = {
             path: '/documentRoots/permissions',
             access: [{ methods: ['POST'], minRole: Role.TEACHER }]
         },
+        rooms: {
+            path: '/rooms',
+            access: [
+                { methods: ['GET', 'PUT', 'DELETE'], minRole: Role.STUDENT },
+                { methods: ['POST'], minRole: Role.TEACHER }
+            ]
+        },
         githubToken: { path: '/cms', access: [{ methods: ['GET'], minRole: Role.STUDENT }] },
         githubLogout: { path: '/cms/logout', access: [{ methods: ['POST'], minRole: Role.STUDENT }] }
     }

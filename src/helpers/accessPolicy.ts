@@ -1,4 +1,5 @@
-import { Access } from '../../prisma/generated/client.js';
+import { Access, User } from '../../prisma/generated/client.js';
+import { Role } from '../models/User.js';
 
 export const NoneAccess = new Set<Access | undefined>([
     Access.None_DocumentRoot,
@@ -61,6 +62,26 @@ export const highestAccess = (permissions: Set<Access>): Access => {
         return Access.RO_DocumentRoot;
     }
     return [...permissions].sort((a, b) => AccessLevels.get(b)! - AccessLevels.get(a)!)[0];
+};
+
+/** The own access of a person to a document root, from the root's access and the person's own group and user permissions. */
+export const ownAccess = (documentRoot: {
+    access: Access;
+    rootGroupPermissions: { access: Access }[];
+    rootUserPermissions: { access: Access }[];
+}): Access => {
+    return highestAccess(
+        new Set([
+            documentRoot.access,
+            ...documentRoot.rootGroupPermissions.map((p) => p.access),
+            ...documentRoot.rootUserPermissions.map((p) => p.access)
+        ])
+    );
+};
+
+/** Managers of a room: its owner and admins, see #80. */
+export const canManageRoom = (actor: User, room: { ownerId: string | null }): boolean => {
+    return actor.role === Role.ADMIN || room.ownerId === actor.id;
 };
 
 /** What a person may do with documents of others: the stricter of their own and the shared access. */

@@ -25,6 +25,14 @@ import {
     updateConstraints as updateDocumentConstraints
 } from '../controllers/documents.js';
 import {
+    all as allRooms,
+    create as createRoom,
+    destroy as deleteRoom,
+    find as findRoom,
+    permissions as roomPermissions,
+    update as updateRoom
+} from '../controllers/rooms.js';
+import {
     create as createStudentGroupPermission,
     destroy as deleteStudentGroupPermission,
     update as updateStudentGroupPermission
@@ -81,6 +89,13 @@ router.post('/documentRoots/permissions', allPermissions);
 router.post('/documentRoots/:id', createDocumentRoot);
 router.put('/documentRoots/:id', updateDocumentRoot);
 router.delete('/documentRoots/:id', deleteDocumentRoot);
+
+router.get('/rooms', allRooms);
+router.post('/rooms', createRoom);
+router.get('/rooms/:id', findRoom);
+router.get('/rooms/:id/permissions', roomPermissions);
+router.put('/rooms/:id', updateRoom);
+router.delete('/rooms/:id', deleteRoom);
 
 router.post('/documents', createDocument);
 
