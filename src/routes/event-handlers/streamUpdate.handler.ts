@@ -40,7 +40,9 @@ type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
  * Sockets in this socket room may stream to the room `roomId`. Removing them from it stops their stream
  * while they keep receiving, e.g. when a member's write access is withdrawn (#80).
  */
-export const streamRoomOf = (roomId: string) => `${roomId}:stream`;
+const STREAM_ROOM_SUFFIX = ':stream';
+export const streamRoomOf = (roomId: string) => `${roomId}${STREAM_ROOM_SUFFIX}`;
+export const isStreamRoom = (room: string) => room.endsWith(STREAM_ROOM_SUFFIX);
 
 const dynamicRoomStreams = new WeakMap<SocketType, Map<string, StreamListener>>();
 

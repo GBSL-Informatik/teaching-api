@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { removeLostMembers, roomMemberNotifications } from '../helpers/roomNotifications.js';
+import { removeLostMembers, roomMemberNotifications } from '../helpers/roomEvents.js';
 import RootGroupPermission from '../models/RootGroupPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';

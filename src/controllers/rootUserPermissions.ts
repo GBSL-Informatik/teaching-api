@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { removeLostMembers, roomMemberNotifications } from '../helpers/roomNotifications.js';
+import { removeLostMembers, roomMemberNotifications } from '../helpers/roomEvents.js';
 import RootUserPermission from '../models/RootUserPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';

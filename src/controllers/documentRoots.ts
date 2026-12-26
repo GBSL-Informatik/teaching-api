@@ -1,10 +1,6 @@
 import { RequestHandler } from 'express';
 import readerRooms from '../helpers/readerRooms.js';
-import {
-    removeLostMembers,
-    roomMemberNotifications,
-    roomRootNotifications
-} from '../helpers/roomNotifications.js';
+import { removeLostMembers, roomMemberNotifications, roomRootNotifications } from '../helpers/roomEvents.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
 import Room from '../models/Room.js';

@@ -52,7 +52,7 @@ Errors thrown anywhere in this chain are turned into a JSON `errors` response by
 
 Documents belong to a **document root**. Access to a document root is defined on three levels, each with `RO`, `RW` or `None`: the root itself (`access`, `sharedAccess` for documents of other users), student groups (`RootGroupPermission`) and users (`RootUserPermission`). `src/helpers/accessPolicy.ts` converts between the levels and computes the highest access. The database views in `prisma/view-migrations/views/` resolve the documents and permissions per user.
 
-A **room** (`src/models/Room.ts`, [#80](https://github.com/GBSL-Informatik/teaching-api/issues/80)) is a record with the same id as its document root, e.g. a chat. Its owner and admins manage it (`canManageRoom`): they rename and delete it and change the access of its root. Members are those with own access other than None to the root. Others do not find the room at all. Room records are sent to resolved users, and gaining or losing access to a room is sent as a new or deleted room.
+A **room** (`src/models/Room.ts`, [#80](https://github.com/GBSL-Informatik/teaching-api/issues/80)) is a record with the same id as its document root, e.g. a chat. Its owner and admins manage it (`canManageRoom`): they rename and delete it and change the access of its root. Members are those with own access other than None to the root: they see the permissions of the room other than None. Others do not find the room at all. Room records are sent to resolved users, and gaining or losing access to a room is sent as a new or deleted room. Streaming to a room needs its stream socket room (`<id>:stream`): losing write access removes a socket from it, losing access from the room itself.
 
 ### Real-time updates
 

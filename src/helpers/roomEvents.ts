@@ -2,33 +2,27 @@ import { type ApiDocumentRootWithoutDocuments, type RoomMemberChange } from '../
 import { type ApiRoom, prepareRoom, type RoomAudience, withoutNonePermissions } from '../models/Room.js';
 import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
 import { IoRoom } from '../routes/socketEvents.js';
-import { IoEvent, type Notification, RecordType } from '../routes/socketEventTypes.js';
+import { IoEvent, type NewRecord, type Notification, RecordType } from '../routes/socketEventTypes.js';
 import { leaveRoom } from '../socketIoServer.js';
 
-// not in the Room model: importing IoRoom there would be circular, as for readerRooms
+// The socket notifications and socket room changes of rooms (#80).
+// Not in the Room model: importing IoRoom there would be circular, as for readerRooms.
+
 /**
  * Room records go to resolved users, never to group rooms: a group member with a user permission None
- * must not get the room (#80). Managers get `canManage: true`, members `false`.
+ * must not get the room. Managers get `canManage: true`, members `false`.
  */
 export const roomRecordNotifications = (
     event: IoEvent.NEW_RECORD | IoEvent.CHANGED_RECORD,
     room: ApiRoom,
     audience: RoomAudience
 ): Notification[] => {
-    const managers: Notification = {
-        event: event,
-        message: { type: RecordType.Room, record: { ...room, canManage: true } },
-        to: managerRooms(audience)
-    };
-    if (audience.memberIds.length === 0) {
-        return [managers];
-    }
-    const members: Notification = {
-        event: event,
-        message: { type: RecordType.Room, record: { ...room, canManage: false } },
-        to: audience.memberIds
-    };
-    return [managers, members];
+    return toManagersAndMembers(
+        event,
+        { type: RecordType.Room, record: { ...room, canManage: true } },
+        { type: RecordType.Room, record: { ...room, canManage: false } },
+        audience
+    );
 };
 
 export const roomDeletedNotifications = (id: string, audience: RoomAudience): Notification[] => {
@@ -45,20 +39,12 @@ export const roomRootNotifications = (
     documentRoot: ApiDocumentRootWithoutDocuments,
     audience: RoomAudience
 ): Notification[] => {
-    const managers: Notification = {
-        event: IoEvent.CHANGED_RECORD,
-        message: { type: RecordType.DocumentRoot, record: documentRoot },
-        to: managerRooms(audience)
-    };
-    if (audience.memberIds.length === 0) {
-        return [managers];
-    }
-    const members: Notification = {
-        event: IoEvent.CHANGED_RECORD,
-        message: { type: RecordType.DocumentRoot, record: withoutNonePermissions(documentRoot) },
-        to: audience.memberIds
-    };
-    return [managers, members];
+    return toManagersAndMembers(
+        IoEvent.CHANGED_RECORD,
+        { type: RecordType.DocumentRoot, record: documentRoot },
+        { type: RecordType.DocumentRoot, record: withoutNonePermissions(documentRoot) },
+        audience
+    );
 };
 
 /** Gaining access to a room counts as a new room for that person, losing it as a deleted one (R9, R10). */
@@ -101,4 +87,17 @@ export const closeRoom = (id: string) => {
 
 const managerRooms = (audience: RoomAudience): string[] => {
     return audience.ownerId ? [audience.ownerId, IoRoom.ADMIN] : [IoRoom.ADMIN];
+};
+
+const toManagersAndMembers = (
+    event: IoEvent.NEW_RECORD | IoEvent.CHANGED_RECORD,
+    forManagers: NewRecord<RecordType>,
+    forMembers: NewRecord<RecordType>,
+    audience: RoomAudience
+): Notification[] => {
+    const managers: Notification = { event: event, message: forManagers, to: managerRooms(audience) };
+    if (audience.memberIds.length === 0) {
+        return [managers];
+    }
+    return [managers, { event: event, message: forMembers, to: audience.memberIds }];
 };

@@ -1,9 +1,5 @@
 import { RequestHandler } from 'express';
-import {
-    closeRoom,
-    roomDeletedNotifications,
-    roomRecordNotifications
-} from '../helpers/roomNotifications.js';
+import { closeRoom, roomDeletedNotifications, roomRecordNotifications } from '../helpers/roomEvents.js';
 import Room, { CreateConfig, UpdateConfig } from '../models/Room.js';
 import { IoEvent } from '../routes/socketEventTypes.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
