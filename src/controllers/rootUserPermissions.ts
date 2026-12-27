@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { removeLostMembers, roomMemberNotifications } from '../helpers/roomEvents.js';
+import { roomMemberNotifications, updateRoomSockets } from '../helpers/roomEvents.js';
 import RootUserPermission from '../models/RootUserPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';
@@ -23,7 +23,7 @@ export const create: RequestHandler<
         userId,
         access
     );
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     res.notifications = [
         {
@@ -45,7 +45,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
         req.params.id,
         req.body.access
     );
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     res.notifications = [
         {
@@ -63,7 +63,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
         throw new HTTP400Error('Missing id');
     }
     const { model, roomMembers } = await RootUserPermission.deleteModel((req as any).user!, req.params.id);
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     res.notifications = [
         {

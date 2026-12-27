@@ -8,7 +8,7 @@ import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
 import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, RecordType } from '../../routes/socketEventTypes.js';
 import { IoRoom } from '../../routes/socketEvents.js';
-import { leaveRoom, notify } from '../../socketIoServer.js';
+import { joinRoom, leaveRoom, notify } from '../../socketIoServer.js';
 import { API_URL, agentAs, createFakeSocket, createTestStudentGroup, createTestUser } from './helpers.js';
 
 const LIST_ID = randomUUID();
@@ -490,6 +490,18 @@ describe('Gaining and losing access', () => {
     });
 
     // the stream of a member is stopped, but they keep receiving
+    it('starts the stream of a member who gains write access, without a new room record', async () => {
+        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+
+        const res = await agentAs(people.admin.id)
+            .post(`${API_URL}/permissions/user`)
+            .send({ documentRootId: roomId, userId: people.roMember.id, access: Access.RW_User });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[people.roMember.id], streamRoomOf(roomId)]]);
+        expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([]);
+    });
+
     it('stops the stream of a member whose write access is withdrawn', async () => {
         const { people, roomId } = await createScene(Access.RW_DocumentRoot);
         const permission = await prisma.rootUserPermission.findFirstOrThrow({
@@ -556,6 +568,30 @@ describe('JOIN_ROOM for rooms', () => {
             expect(result.streams).toBe(streams);
         }
     );
+
+    // the server adds the sockets of a member who gains write access to the stream room
+    it('starts streaming without a new JOIN_ROOM once the socket is in the stream room', async () => {
+        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+        const { fake, streams } = await joinAs(people.roMember, roomId);
+        expect(streams).toBe(false);
+
+        fake.socket.join(streamRoomOf(roomId));
+        fake.streamUpdate(roomId);
+
+        expect(fake.emit).toHaveBeenCalledOnce();
+    });
+
+    // after an upgrade, also the sockets of the member that were not in the room are in the stream room
+    it('does not let a socket without write access stream after joining with a leftover stream room', async () => {
+        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+        const fake = createFakeSocket();
+        fake.socket.join(streamRoomOf(roomId));
+
+        await new Promise<boolean>((resolve) => onJoinRoom(people.roMember, fake.socket)(roomId, resolve));
+        fake.streamUpdate(roomId);
+
+        expect(fake.emit).not.toHaveBeenCalled();
+    });
 
     it('stops streaming once the socket was removed from the stream room', async () => {
         const { people, roomId } = await createScene(Access.RW_DocumentRoot);

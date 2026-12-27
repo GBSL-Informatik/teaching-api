@@ -37,8 +37,8 @@ type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEven
 type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
 
 /**
- * Sockets in this socket room may stream to the room `roomId`. Removing them from it stops their stream
- * while they keep receiving, e.g. when a member's write access is withdrawn (#80).
+ * Sockets in this socket room may stream to the room `roomId`. Adding or removing them starts or stops
+ * their stream while they keep receiving, e.g. when a member's write access changes (#80).
  */
 const STREAM_ROOM_SUFFIX = ':stream';
 export const streamRoomOf = (roomId: string) => `${roomId}${STREAM_ROOM_SUFFIX}`;
@@ -48,12 +48,18 @@ const dynamicRoomStreams = new WeakMap<SocketType, Map<string, StreamListener>>(
 
 /**
  * Relays STREAM_UPDATEs of the socket to a dynamic room (e.g. a text message room) where no
- * shared student group is available. Joining the room again keeps the single listener.
+ * shared student group is available, while the socket is in the room's stream room.
+ * Joining the room again keeps the single listener and sets the stream room anew.
  */
-export const startDynamicRoomStream = (socket: SocketType, roomId: string) => {
+export const startDynamicRoomStream = (socket: SocketType, roomId: string, canStream: boolean) => {
     const streams = dynamicRoomStreams.get(socket) ?? new Map<string, StreamListener>();
     dynamicRoomStreams.set(socket, streams);
-    socket.join(streamRoomOf(roomId));
+    // also leave: a socket may still be in the stream room from an upgrade of its user's access
+    if (canStream) {
+        socket.join(streamRoomOf(roomId));
+    } else {
+        socket.leave(streamRoomOf(roomId));
+    }
     if (streams.has(roomId)) {
         return;
     }

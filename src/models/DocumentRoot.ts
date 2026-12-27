@@ -47,6 +47,8 @@ export interface RoomMemberChange {
     room: Room;
     gainedIds: string[];
     lostIds: string[];
+    /** members who may now stream to the room: they gained write access to documents of others */
+    gainedWriterIds: string[];
     /** members who may no longer stream to the room: they lost access, or write access to documents of others */
     lostWriterIds: string[];
 }
@@ -312,6 +314,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             const model = await write();
             const after = await this._findRoomMembers(room);
 
+            const writesBefore = (userId: string) => RWAccess.has(before.get(userId));
             const writesAfter = (userId: string) => RWAccess.has(after.get(userId));
             return {
                 model: model,
@@ -319,6 +322,9 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                     room: room,
                     gainedIds: [...after.keys()].filter((userId) => !before.has(userId)),
                     lostIds: [...before.keys()].filter((userId) => !after.has(userId)),
+                    gainedWriterIds: [...after.entries()]
+                        .filter(([userId, access]) => RWAccess.has(access) && !writesBefore(userId))
+                        .map(([userId]) => userId),
                     lostWriterIds: [...before.entries()]
                         .filter(([userId, access]) => RWAccess.has(access) && !writesAfter(userId))
                         .map(([userId]) => userId)

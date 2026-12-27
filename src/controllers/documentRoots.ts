@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import readerRooms from '../helpers/readerRooms.js';
-import { removeLostMembers, roomMemberNotifications, roomRootNotifications } from '../helpers/roomEvents.js';
+import { roomMemberNotifications, roomRootNotifications, updateRoomSockets } from '../helpers/roomEvents.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
 import Room from '../models/Room.js';
@@ -92,7 +92,7 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
     const { model, roomMembers } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     if (roomMembers) {
         const audience = await Room.findAudience(model.id);

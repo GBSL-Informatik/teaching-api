@@ -27,9 +27,8 @@ const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoC
             return callback(false);
         }
         socket.join(roomId);
-        if (access.canStream) {
-            startDynamicRoomStream(socket, roomId);
-        }
+        // also without write access: the stream starts once the socket joins the stream room, see #80
+        startDynamicRoomStream(socket, roomId, access.canStream);
         callback(true);
     };
 

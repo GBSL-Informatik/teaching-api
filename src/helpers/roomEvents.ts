@@ -3,7 +3,7 @@ import { type ApiRoom, prepareRoom, type RoomAudience, withoutNonePermissions } 
 import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
 import { IoRoom } from '../routes/socketEvents.js';
 import { IoEvent, type NewRecord, type Notification, RecordType } from '../routes/socketEventTypes.js';
-import { leaveRoom } from '../socketIoServer.js';
+import { joinRoom, leaveRoom } from '../socketIoServer.js';
 
 // The socket notifications and socket room changes of rooms (#80).
 // Not in the Room model: importing IoRoom there would be circular, as for readerRooms.
@@ -70,11 +70,16 @@ export const roomMemberNotifications = (change: RoomMemberChange | null): Notifi
     return notifications;
 };
 
-/** Stops the stream of members who may no longer write, and removes those who lost access from the room. */
-export const removeLostMembers = (change: RoomMemberChange | null) => {
+/**
+ * Starts or stops the streams of members whose write access changed, and removes those who lost access
+ * from the room. All sockets of a gained writer join the stream room, also those not in the room:
+ * socket.io cannot address the intersection, and `JOIN_ROOM` sets the stream room anew.
+ */
+export const updateRoomSockets = (change: RoomMemberChange | null) => {
     if (!change) {
         return;
     }
+    joinRoom(change.gainedWriterIds, streamRoomOf(change.room.id));
     leaveRoom(change.lostWriterIds, streamRoomOf(change.room.id));
     leaveRoom(change.lostIds, change.room.id);
 };

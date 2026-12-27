@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { removeLostMembers, roomMemberNotifications } from '../helpers/roomEvents.js';
+import { roomMemberNotifications, updateRoomSockets } from '../helpers/roomEvents.js';
 import RootGroupPermission from '../models/RootGroupPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
@@ -22,7 +22,7 @@ export const create: RequestHandler<
         groupId,
         access
     );
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     res.notifications = [
         {
@@ -41,7 +41,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
         req.params.id,
         req.body.access
     );
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     res.notifications = [
         {
@@ -56,7 +56,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
     const { model, roomMembers } = await RootGroupPermission.deleteModel((req as any).user!, req.params.id);
-    removeLostMembers(roomMembers);
+    updateRoomSockets(roomMembers);
 
     res.notifications = [
         {
