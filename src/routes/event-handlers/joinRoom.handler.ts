@@ -1,8 +1,8 @@
 import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User as DbUser } from '../../../prisma/generated/client.js';
 import { NoneAccess, RWAccess } from '../../helpers/accessPolicy.js';
+import Activity from '../../models/Activity.js';
 import DocumentRoot from '../../models/DocumentRoot.js';
-import Room from '../../models/Room.js';
 import StudentGroup from '../../models/StudentGroup.js';
 import User, { Role } from '../../models/User.js';
 import Logger from '../../utils/logger.js';
@@ -36,15 +36,15 @@ const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoC
  * One rule per kind of room, see https://github.com/GBSL-Informatik/teaching-api/issues/72
  */
 const getRoomAccess = async (user: DbUser, roomId: string): Promise<RoomAccess> => {
-    // rooms of #80: the same rule for every role, so members stream too
-    const room = await Room.findAccess(user, roomId);
-    if (room) {
-        if (room.canManage) {
+    // activities of #80: the same rule for every role, so members stream too
+    const activity = await Activity.findAccess(user, roomId);
+    if (activity) {
+        if (activity.canManage) {
             return { canJoin: true, canStream: true };
         }
         return {
-            canJoin: !NoneAccess.has(room.accessToOthers),
-            canStream: RWAccess.has(room.accessToOthers)
+            canJoin: !NoneAccess.has(activity.accessToOthers),
+            canStream: RWAccess.has(activity.accessToOthers)
         };
     }
 

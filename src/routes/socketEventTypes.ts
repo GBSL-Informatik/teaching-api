@@ -1,8 +1,8 @@
 import { AllowedAction, CmsSettings, Prisma } from '../../prisma/generated/client.js';
 import { ApiStudentGroup } from '../helpers/StudentGroup.asApiRecord.js';
+import { ApiActivity } from '../models/Activity.js';
 import { ApiDocument } from '../models/Document.js';
 import { ApiDocumentRootWithoutDocuments } from '../models/DocumentRoot.js';
-import { ApiRoom } from '../models/Room.js';
 import { ApiGroupPermission } from '../models/RootGroupPermission.js';
 import { ApiUserPermission } from '../models/RootUserPermission.js';
 import { ApiUser } from '../models/User.js';
@@ -25,7 +25,7 @@ export enum RecordType {
     StudentGroup = 'StudentGroup',
     AllowedAction = 'AllowedAction',
     CmsSettings = 'CmsSettings',
-    Room = 'Room'
+    Activity = 'Activity'
 }
 
 type TypeRecordMap = {
@@ -37,7 +37,7 @@ type TypeRecordMap = {
     [RecordType.StudentGroup]: ApiStudentGroup;
     [RecordType.AllowedAction]: AllowedAction;
     [RecordType.CmsSettings]: CmsSettings;
-    [RecordType.Room]: ApiRoom;
+    [RecordType.Activity]: ApiActivity;
 };
 
 export interface NewRecord<T extends RecordType> {

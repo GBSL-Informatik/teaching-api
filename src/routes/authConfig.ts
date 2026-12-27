@@ -54,8 +54,8 @@ const authConfig: Config = {
             path: '/documentRoots/permissions',
             access: [{ methods: ['POST'], minRole: Role.TEACHER }]
         },
-        rooms: {
-            path: '/rooms',
+        activities: {
+            path: '/activities',
             access: [
                 { methods: ['GET', 'PUT', 'DELETE'], minRole: Role.STUDENT },
                 { methods: ['POST'], minRole: Role.TEACHER }

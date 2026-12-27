@@ -79,9 +79,9 @@ export const ownAccess = (documentRoot: {
     );
 };
 
-/** Managers of a room: its owner and admins, see #80. */
-export const canManageRoom = (actor: User, room: { ownerId: string | null }): boolean => {
-    return actor.role === Role.ADMIN || room.ownerId === actor.id;
+/** Managers of an activity: its owner and admins, see #80. */
+export const canManageActivity = (actor: User, activity: { ownerId: string | null }): boolean => {
+    return actor.role === Role.ADMIN || activity.ownerId === actor.id;
 };
 
 /** What a person may do with documents of others: the stricter of their own and the shared access. */

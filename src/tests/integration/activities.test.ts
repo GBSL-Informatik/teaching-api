@@ -22,7 +22,7 @@ const MEMBERS: Who[] = ['rwMember', 'roMember'];
 const WITHOUT_ACCESS: Who[] = ['otherTeacher', 'noneByUser', 'noneByGroup', 'stranger'];
 
 /**
- * A room of `owner` with: `rwMember` (user permission RW), `roMember` (group permission RO),
+ * An activity of `owner` with: `rwMember` (user permission RW), `roMember` (group permission RO),
  * `noneByUser` (group permission RO, user permission None), `noneByGroup` (group permission None).
  * `otherTeacher` administrates a group of their own, without a permission.
  */
@@ -38,10 +38,10 @@ const createScene = async (sharedAccess: Access = Access.RO_DocumentRoot) => {
         stranger: await createTestUser()
     };
     const res = await agentAs(people.owner.id)
-        .post(`${API_URL}/rooms`)
+        .post(`${API_URL}/activities`)
         .send({ listId: LIST_ID, type: 'simple_chat', name: 'Chat', sharedAccess });
     expect(res.status).toBe(201);
-    const roomId: string = res.body.room.id;
+    const activityId: string = res.body.activity.id;
 
     const klass = await createTestStudentGroup(
         'class',
@@ -56,22 +56,22 @@ const createScene = async (sharedAccess: Access = Access.RO_DocumentRoot) => {
     );
     await prisma.rootGroupPermission.createMany({
         data: [
-            { documentRootId: roomId, studentGroupId: klass.id, access: Access.RO_StudentGroup },
-            { documentRootId: roomId, studentGroupId: noneGroup.id, access: Access.None_StudentGroup }
+            { documentRootId: activityId, studentGroupId: klass.id, access: Access.RO_StudentGroup },
+            { documentRootId: activityId, studentGroupId: noneGroup.id, access: Access.None_StudentGroup }
         ]
     });
     await prisma.rootUserPermission.createMany({
         data: [
-            { documentRootId: roomId, userId: people.rwMember.id, access: Access.RW_User },
-            { documentRootId: roomId, userId: people.noneByUser.id, access: Access.None_User }
+            { documentRootId: activityId, userId: people.rwMember.id, access: Access.RW_User },
+            { documentRootId: activityId, userId: people.noneByUser.id, access: Access.None_User }
         ]
     });
     vi.mocked(notify).mockClear();
-    return { people, roomId, klass, otherClass };
+    return { people, activityId, klass, otherClass };
 };
 
-/** The receivers, and for rooms `canManage`, of each notification of this event and record type */
-const eventsOf = (event: IoEvent, type: RecordType = RecordType.Room) => {
+/** The receivers, and for activities `canManage`, of each notification of this event and record type */
+const eventsOf = (event: IoEvent, type: RecordType = RecordType.Activity) => {
     return vi
         .mocked(notify)
         .mock.calls.map(([notification]) => notification)
@@ -111,10 +111,12 @@ const changedRootFor = (userId: string) => {
     return accessesOfRoot(notification.message.record as RootPermissions);
 };
 
-const joinAs = async (user: User, roomId: string) => {
+const joinAs = async (user: User, activityId: string) => {
     const fake = createFakeSocket();
-    const joined = await new Promise<boolean>((resolve) => onJoinRoom(user, fake.socket)(roomId, resolve));
-    fake.streamUpdate(roomId);
+    const joined = await new Promise<boolean>((resolve) =>
+        onJoinRoom(user, fake.socket)(activityId, resolve)
+    );
+    fake.streamUpdate(activityId);
     return { joined, streams: fake.emit.mock.calls.length > 0, fake };
 };
 
@@ -128,12 +130,12 @@ beforeEach(() => {
     vi.mocked(notify).mockClear();
 });
 
-describe('POST /rooms', () => {
+describe('POST /activities', () => {
     it('creates the root with access None, the given shared access and write access for the owner only', async () => {
         const teacher = await createTestUser(Role.TEACHER);
         const id = randomUUID();
 
-        const res = await agentAs(teacher.id).post(`${API_URL}/rooms`).send({
+        const res = await agentAs(teacher.id).post(`${API_URL}/activities`).send({
             id,
             listId: LIST_ID,
             type: 'turtle',
@@ -142,7 +144,7 @@ describe('POST /rooms', () => {
         });
 
         expect(res.status).toBe(201);
-        expect(res.body.room).toMatchObject({
+        expect(res.body.activity).toMatchObject({
             id,
             listId: LIST_ID,
             type: 'turtle',
@@ -167,7 +169,7 @@ describe('POST /rooms', () => {
 
     it('rejects students', async () => {
         const student = await createTestUser();
-        const res = await agentAs(student.id).post(`${API_URL}/rooms`).send({
+        const res = await agentAs(student.id).post(`${API_URL}/activities`).send({
             listId: LIST_ID,
             type: 'simple_chat',
             name: 'Chat',
@@ -184,7 +186,7 @@ describe('POST /rooms', () => {
     ])('rejects $name', async ({ body }) => {
         const teacher = await createTestUser(Role.TEACHER);
         const res = await agentAs(teacher.id)
-            .post(`${API_URL}/rooms`)
+            .post(`${API_URL}/activities`)
             .send({
                 listId: LIST_ID,
                 type: 'simple_chat',
@@ -193,17 +195,17 @@ describe('POST /rooms', () => {
                 ...body
             });
         expect(res.status).toBe(400);
-        expect(await prisma.room.count()).toBe(0);
+        expect(await prisma.activity.count()).toBe(0);
     });
 
-    // the root exists, so its creation fails: neither a room nor a permission of the teacher may remain (R1)
+    // the root exists, so its creation fails: neither an activity nor a permission of the teacher may remain (R1)
     it('fails completely for the id of an existing document root', async () => {
         const teacher = await createTestUser(Role.TEACHER);
         const existing = await prisma.documentRoot.create({
             data: { id: randomUUID(), access: Access.None_DocumentRoot }
         });
 
-        const res = await agentAs(teacher.id).post(`${API_URL}/rooms`).send({
+        const res = await agentAs(teacher.id).post(`${API_URL}/activities`).send({
             id: existing.id,
             listId: LIST_ID,
             type: 'simple_chat',
@@ -212,24 +214,24 @@ describe('POST /rooms', () => {
         });
 
         expect(res.status).toBe(400);
-        expect(await prisma.room.count()).toBe(0);
+        expect(await prisma.activity.count()).toBe(0);
         expect(await prisma.rootUserPermission.count({ where: { documentRootId: existing.id } })).toBe(0);
     });
 });
 
-describe('Finding rooms', () => {
+describe('Finding activities', () => {
     const CASES = SHARED_ACCESSES.flatMap((sharedAccess) =>
         [...MANAGERS, ...MEMBERS, ...WITHOUT_ACCESS].map((who) => ({ sharedAccess, who }))
     );
 
     it.each(CASES)(
-        '$who finds the room with shared $sharedAccess as allowed',
+        '$who finds the activity with shared $sharedAccess as allowed',
         async ({ sharedAccess, who }) => {
-            const { people, roomId } = await createScene(sharedAccess);
+            const { people, activityId } = await createScene(sharedAccess);
             const agent = agentAs(people[who].id);
 
-            const one = await agent.get(`${API_URL}/rooms/${roomId}`);
-            const list = await agent.get(`${API_URL}/rooms?listId=${LIST_ID}`);
+            const one = await agent.get(`${API_URL}/activities/${activityId}`);
+            const list = await agent.get(`${API_URL}/activities?listId=${LIST_ID}`);
 
             if (WITHOUT_ACCESS.includes(who)) {
                 expect(one.status).toBe(404);
@@ -238,45 +240,47 @@ describe('Finding rooms', () => {
             }
             const canManage = MANAGERS.includes(who);
             expect(one.status).toBe(200);
-            expect(one.body).toMatchObject({ id: roomId, name: 'Chat', canManage });
+            expect(one.body).toMatchObject({ id: activityId, name: 'Chat', canManage });
             expect(list.body).toEqual([one.body]);
         }
     );
 
-    it('answers 404 for a room that does not exist', async () => {
+    it('answers 404 for an activity that does not exist', async () => {
         const admin = await createTestUser(Role.ADMIN);
-        const res = await agentAs(admin.id).get(`${API_URL}/rooms/${randomUUID()}`);
+        const res = await agentAs(admin.id).get(`${API_URL}/activities/${randomUUID()}`);
         expect(res.status).toBe(404);
     });
 
     it('requires a listId', async () => {
         const student = await createTestUser();
-        const res = await agentAs(student.id).get(`${API_URL}/rooms`);
+        const res = await agentAs(student.id).get(`${API_URL}/activities`);
         expect(res.status).toBe(400);
     });
 });
 
-describe('PUT /rooms/:id', () => {
+describe('PUT /activities/:id', () => {
     const CASES = [
         ...MANAGERS.map((who) => ({ who, status: 200 })),
         ...MEMBERS.map((who) => ({ who, status: 403 })),
         ...WITHOUT_ACCESS.map((who) => ({ who, status: 404 }))
     ];
 
-    it.each(CASES)('answers $status to $who renaming the room', async ({ who, status }) => {
-        const { people, roomId } = await createScene();
+    it.each(CASES)('answers $status to $who renaming the activity', async ({ who, status }) => {
+        const { people, activityId } = await createScene();
 
-        const res = await agentAs(people[who].id).put(`${API_URL}/rooms/${roomId}`).send({ name: 'Renamed' });
+        const res = await agentAs(people[who].id)
+            .put(`${API_URL}/activities/${activityId}`)
+            .send({ name: 'Renamed' });
 
         expect(res.status).toBe(status);
-        const room = await prisma.room.findUniqueOrThrow({ where: { id: roomId } });
-        expect(room.name).toBe(status === 200 ? 'Renamed' : 'Chat');
+        const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+        expect(activity.name).toBe(status === 200 ? 'Renamed' : 'Chat');
     });
 
     it('sends the change to the managers and to the members, but not to group rooms', async () => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
 
-        await agentAs(people.owner.id).put(`${API_URL}/rooms/${roomId}`).send({ name: 'Renamed' });
+        await agentAs(people.owner.id).put(`${API_URL}/activities/${activityId}`).send({ name: 'Renamed' });
 
         expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
             { to: sorted(people.owner.id, IoRoom.ADMIN), canManage: true },
@@ -285,26 +289,26 @@ describe('PUT /rooms/:id', () => {
     });
 
     it('lets admins change the owner, who gets write access', async () => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
         const newOwner = await createTestUser(Role.TEACHER);
 
         const res = await agentAs(people.admin.id)
-            .put(`${API_URL}/rooms/${roomId}`)
+            .put(`${API_URL}/activities/${activityId}`)
             .send({ ownerId: newOwner.id });
 
         expect(res.status).toBe(200);
         expect(res.body.ownerId).toBe(newOwner.id);
         const permissions = await prisma.rootUserPermission.findMany({
-            where: { documentRootId: roomId, userId: newOwner.id }
+            where: { documentRootId: activityId, userId: newOwner.id }
         });
         expect(permissions.map((p) => p.access)).toEqual([Access.RW_User]);
     });
 
     it('ignores a new owner sent by the owner', async () => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
 
         const res = await agentAs(people.owner.id)
-            .put(`${API_URL}/rooms/${roomId}`)
+            .put(`${API_URL}/activities/${activityId}`)
             .send({ ownerId: people.otherTeacher.id });
 
         expect(res.status).toBe(200);
@@ -312,17 +316,17 @@ describe('PUT /rooms/:id', () => {
     });
 
     it('rejects a student as owner', async () => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
 
         const res = await agentAs(people.admin.id)
-            .put(`${API_URL}/rooms/${roomId}`)
+            .put(`${API_URL}/activities/${activityId}`)
             .send({ ownerId: people.rwMember.id });
 
         expect(res.status).toBe(400);
     });
 });
 
-describe('DELETE /rooms/:id', () => {
+describe('DELETE /activities/:id', () => {
     const CASES = [
         ...MANAGERS.map((who) => ({ who, status: 200 })),
         ...MEMBERS.map((who) => ({ who, status: 403 })),
@@ -330,23 +334,23 @@ describe('DELETE /rooms/:id', () => {
     ];
 
     it.each(CASES)('answers $status to $who', async ({ who, status }) => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
 
-        const res = await agentAs(people[who].id).delete(`${API_URL}/rooms/${roomId}`);
+        const res = await agentAs(people[who].id).delete(`${API_URL}/activities/${activityId}`);
 
         expect(res.status).toBe(status);
-        expect(await prisma.room.count()).toBe(status === 200 ? 0 : 1);
+        expect(await prisma.activity.count()).toBe(status === 200 ? 0 : 1);
     });
 
-    it('deletes the root, its permissions and the documents of all people, and tells everyone in the room', async () => {
-        const { people, roomId } = await createScene();
-        await createDocument(people.owner.id, roomId);
-        await createDocument(people.rwMember.id, roomId);
+    it('deletes the root, its permissions and the documents of all people, and tells everyone in the activity', async () => {
+        const { people, activityId } = await createScene();
+        await createDocument(people.owner.id, activityId);
+        await createDocument(people.rwMember.id, activityId);
 
-        const res = await agentAs(people.owner.id).delete(`${API_URL}/rooms/${roomId}`);
+        const res = await agentAs(people.owner.id).delete(`${API_URL}/activities/${activityId}`);
 
         expect(res.status).toBe(200);
-        expect(await prisma.documentRoot.count({ where: { id: roomId } })).toBe(0);
+        expect(await prisma.documentRoot.count({ where: { id: activityId } })).toBe(0);
         expect(await prisma.document.count()).toBe(0);
         expect(await prisma.rootUserPermission.count()).toBe(0);
         expect(await prisma.rootGroupPermission.count()).toBe(0);
@@ -356,27 +360,27 @@ describe('DELETE /rooms/:id', () => {
         expect(eventsOf(IoEvent.DELETED_RECORD, RecordType.DocumentRoot)).toEqual([
             { to: everyone, canManage: undefined }
         ]);
-        expect(leaveRoom).toHaveBeenCalledWith(roomId, streamRoomOf(roomId));
-        expect(leaveRoom).toHaveBeenCalledWith(roomId, roomId);
+        expect(leaveRoom).toHaveBeenCalledWith(activityId, streamRoomOf(activityId));
+        expect(leaveRoom).toHaveBeenCalledWith(activityId, activityId);
     });
 });
 
 describe('Deleting the owner', () => {
-    it('keeps the room without owner, managed by admins', async () => {
-        const { people, roomId } = await createScene();
+    it('keeps the activity without owner, managed by admins', async () => {
+        const { people, activityId } = await createScene();
 
         await prisma.user.delete({ where: { id: people.owner.id } });
 
-        const res = await agentAs(people.admin.id).get(`${API_URL}/rooms/${roomId}`);
+        const res = await agentAs(people.admin.id).get(`${API_URL}/activities/${activityId}`);
         expect(res.status).toBe(200);
         expect(res.body).toMatchObject({ ownerId: null, canManage: true });
     });
 });
 
-describe('Access to the root of a room', () => {
+describe('Access to the root of an activity', () => {
     it('lets only managers add permissions, also for groups a teacher administrates', async () => {
-        const { people, roomId, otherClass } = await createScene();
-        const body = { documentRootId: roomId, groupId: otherClass.id, access: Access.RW_StudentGroup };
+        const { people, activityId, otherClass } = await createScene();
+        const body = { documentRootId: activityId, groupId: otherClass.id, access: Access.RW_StudentGroup };
 
         const res = await agentAs(people.otherTeacher.id).post(`${API_URL}/permissions/group`).send(body);
 
@@ -385,14 +389,14 @@ describe('Access to the root of a room', () => {
     });
 
     it('lets only managers change the access of the root', async () => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
 
         const res = await agentAs(people.otherTeacher.id)
-            .put(`${API_URL}/documentRoots/${roomId}`)
+            .put(`${API_URL}/documentRoots/${activityId}`)
             .send({ access: Access.RW_DocumentRoot });
 
         expect(res.status).toBe(403);
-        const root = await prisma.documentRoot.findUniqueOrThrow({ where: { id: roomId } });
+        const root = await prisma.documentRoot.findUniqueOrThrow({ where: { id: activityId } });
         expect(root.access).toBe(Access.None_DocumentRoot);
     });
 
@@ -400,41 +404,41 @@ describe('Access to the root of a room', () => {
         { who: 'owner' as Who, found: true },
         { who: 'otherTeacher' as Who, found: false }
     ])('gives the permissions of the root to managers only: $who', async ({ who, found }) => {
-        const { people, roomId } = await createScene();
-        // otherTeacher's student, so that a teacher without the room check would see this permission
+        const { people, activityId } = await createScene();
+        // otherTeacher's student, so that a teacher without the activity check would see this permission
         await prisma.rootUserPermission.create({
-            data: { documentRootId: roomId, userId: people.stranger.id, access: Access.RO_User }
+            data: { documentRootId: activityId, userId: people.stranger.id, access: Access.RO_User }
         });
 
         const res = await agentAs(people[who].id)
             .post(`${API_URL}/documentRoots/permissions`)
-            .send({ documentRootIds: [roomId] });
+            .send({ documentRootIds: [activityId] });
 
         expect(res.status).toBe(200);
-        expect(res.body.map((p: { id: string }) => p.id)).toEqual(found ? [roomId] : []);
+        expect(res.body.map((p: { id: string }) => p.id)).toEqual(found ? [activityId] : []);
     });
 });
 
 describe('Gaining and losing access', () => {
-    it('sends the room to a person who gains access by a user permission', async () => {
-        const { people, roomId } = await createScene();
+    it('sends the activity to a person who gains access by a user permission', async () => {
+        const { people, activityId } = await createScene();
         const student = await createTestUser();
         // teachers only give permissions to students of groups they administrate
         await createTestStudentGroup('group', [people.owner.id], [student.id]);
 
         const res = await agentAs(people.owner.id)
             .post(`${API_URL}/permissions/user`)
-            .send({ documentRootId: roomId, userId: student.id, access: Access.RO_User });
+            .send({ documentRootId: activityId, userId: student.id, access: Access.RO_User });
 
         expect(res.status).toBe(200);
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([{ to: [student.id], canManage: false }]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
     });
 
-    it('deletes the room for a person who loses access by a user permission, and removes them from the room', async () => {
-        const { people, roomId } = await createScene();
+    it('deletes the activity for a person who loses access by a user permission, and removes them from its socket room', async () => {
+        const { people, activityId } = await createScene();
         const permission = await prisma.rootUserPermission.findFirstOrThrow({
-            where: { documentRootId: roomId, userId: people.rwMember.id }
+            where: { documentRootId: activityId, userId: people.rwMember.id }
         });
 
         const res = await agentAs(people.admin.id)
@@ -445,30 +449,30 @@ describe('Gaining and losing access', () => {
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
             { to: [people.rwMember.id], canManage: undefined }
         ]);
-        expect(leaveRoom).toHaveBeenCalledWith([people.rwMember.id], roomId);
+        expect(leaveRoom).toHaveBeenCalledWith([people.rwMember.id], activityId);
     });
 
-    it('deletes the room for the members of a group whose permission is deleted', async () => {
-        const { people, roomId, klass } = await createScene();
+    it('deletes the activity for the members of a group whose permission is deleted', async () => {
+        const { people, activityId, klass } = await createScene();
         const permission = await prisma.rootGroupPermission.findFirstOrThrow({
-            where: { documentRootId: roomId, studentGroupId: klass.id }
+            where: { documentRootId: activityId, studentGroupId: klass.id }
         });
 
         const res = await agentAs(people.owner.id).delete(`${API_URL}/permissions/group/${permission.id}`);
 
         expect(res.status).toBe(200);
-        // noneByUser had no access before, the owner manages the room anyway
+        // noneByUser had no access before, the owner manages the activity anyway
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
             { to: [people.roMember.id], canManage: undefined }
         ]);
-        expect(leaveRoom).toHaveBeenCalledWith([people.roMember.id], roomId);
+        expect(leaveRoom).toHaveBeenCalledWith([people.roMember.id], activityId);
     });
 
-    it('sends the room to everyone who gains access by the access of the root, and the root to all who have access', async () => {
-        const { people, roomId } = await createScene();
+    it('sends the activity to everyone who gains access by the access of the root, and the root to all who have access', async () => {
+        const { people, activityId } = await createScene();
 
         const res = await agentAs(people.owner.id)
-            .put(`${API_URL}/documentRoots/${roomId}`)
+            .put(`${API_URL}/documentRoots/${activityId}`)
             .send({ access: Access.RO_DocumentRoot });
 
         expect(res.status).toBe(204);
@@ -490,22 +494,22 @@ describe('Gaining and losing access', () => {
     });
 
     // the stream of a member is stopped, but they keep receiving
-    it('starts the stream of a member who gains write access, without a new room record', async () => {
-        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+    it('starts the stream of a member who gains write access, without a new activity record', async () => {
+        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
 
         const res = await agentAs(people.admin.id)
             .post(`${API_URL}/permissions/user`)
-            .send({ documentRootId: roomId, userId: people.roMember.id, access: Access.RW_User });
+            .send({ documentRootId: activityId, userId: people.roMember.id, access: Access.RW_User });
 
         expect(res.status).toBe(200);
-        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[people.roMember.id], streamRoomOf(roomId)]]);
+        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[people.roMember.id], streamRoomOf(activityId)]]);
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([]);
     });
 
     it('stops the stream of a member whose write access is withdrawn', async () => {
-        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
         const permission = await prisma.rootUserPermission.findFirstOrThrow({
-            where: { documentRootId: roomId, userId: people.rwMember.id }
+            where: { documentRootId: activityId, userId: people.rwMember.id }
         });
 
         const res = await agentAs(people.admin.id)
@@ -514,22 +518,22 @@ describe('Gaining and losing access', () => {
 
         expect(res.status).toBe(200);
         expect(vi.mocked(leaveRoom).mock.calls).toEqual([
-            [[people.rwMember.id], streamRoomOf(roomId)],
-            [[], roomId]
+            [[people.rwMember.id], streamRoomOf(activityId)],
+            [[], activityId]
         ]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
     });
 });
 
-describe('GET /rooms/:id/permissions', () => {
+describe('GET /activities/:id/permissions', () => {
     it.each([
         ...MANAGERS.map((who) => ({ who, status: 200, withNone: true })),
         ...MEMBERS.map((who) => ({ who, status: 200, withNone: false })),
         ...WITHOUT_ACCESS.map((who) => ({ who, status: 404, withNone: false }))
     ])('answers $status to $who, with access None: $withNone', async ({ who, status, withNone }) => {
-        const { people, roomId } = await createScene();
+        const { people, activityId } = await createScene();
 
-        const res = await agentAs(people[who].id).get(`${API_URL}/rooms/${roomId}/permissions`);
+        const res = await agentAs(people[who].id).get(`${API_URL}/activities/${activityId}/permissions`);
 
         expect(res.status).toBe(status);
         if (status === 200) {
@@ -538,7 +542,7 @@ describe('GET /rooms/:id/permissions', () => {
     });
 });
 
-describe('JOIN_ROOM for rooms', () => {
+describe('JOIN_ROOM for activities', () => {
     const expected = (who: Who, sharedAccess: Access) => {
         if (MANAGERS.includes(who)) {
             return { joined: true, streams: true };
@@ -560,9 +564,9 @@ describe('JOIN_ROOM for rooms', () => {
     it.each(CASES)(
         '$who with shared $sharedAccess: joins $joined, streams $streams',
         async ({ sharedAccess, who, joined, streams }) => {
-            const { people, roomId } = await createScene(sharedAccess);
+            const { people, activityId } = await createScene(sharedAccess);
 
-            const result = await joinAs(people[who], roomId);
+            const result = await joinAs(people[who], activityId);
 
             expect(result.joined).toBe(joined);
             expect(result.streams).toBe(streams);
@@ -571,35 +575,37 @@ describe('JOIN_ROOM for rooms', () => {
 
     // the server adds the sockets of a member who gains write access to the stream room
     it('starts streaming without a new JOIN_ROOM once the socket is in the stream room', async () => {
-        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
-        const { fake, streams } = await joinAs(people.roMember, roomId);
+        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
+        const { fake, streams } = await joinAs(people.roMember, activityId);
         expect(streams).toBe(false);
 
-        fake.socket.join(streamRoomOf(roomId));
-        fake.streamUpdate(roomId);
+        fake.socket.join(streamRoomOf(activityId));
+        fake.streamUpdate(activityId);
 
         expect(fake.emit).toHaveBeenCalledOnce();
     });
 
-    // after an upgrade, also the sockets of the member that were not in the room are in the stream room
+    // after an upgrade, also the sockets of the member that were not in the activity's room are in the stream room
     it('does not let a socket without write access stream after joining with a leftover stream room', async () => {
-        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
+        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
         const fake = createFakeSocket();
-        fake.socket.join(streamRoomOf(roomId));
+        fake.socket.join(streamRoomOf(activityId));
 
-        await new Promise<boolean>((resolve) => onJoinRoom(people.roMember, fake.socket)(roomId, resolve));
-        fake.streamUpdate(roomId);
+        await new Promise<boolean>((resolve) =>
+            onJoinRoom(people.roMember, fake.socket)(activityId, resolve)
+        );
+        fake.streamUpdate(activityId);
 
         expect(fake.emit).not.toHaveBeenCalled();
     });
 
     it('stops streaming once the socket was removed from the stream room', async () => {
-        const { people, roomId } = await createScene(Access.RW_DocumentRoot);
-        const { fake } = await joinAs(people.rwMember, roomId);
+        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
+        const { fake } = await joinAs(people.rwMember, activityId);
         fake.emit.mockClear();
 
-        fake.socket.leave(streamRoomOf(roomId));
-        fake.streamUpdate(roomId);
+        fake.socket.leave(streamRoomOf(activityId));
+        fake.streamUpdate(activityId);
 
         expect(fake.emit).not.toHaveBeenCalled();
     });
@@ -614,14 +620,14 @@ describe('Deleting documents of others (D6)', () => {
         { who: 'roMember' as Who, sharedAccess: Access.RW_DocumentRoot, status: 403 },
         { who: 'noneByUser' as Who, sharedAccess: Access.RW_DocumentRoot, status: 404 }
     ])(
-        'answers $status to $who in a room with shared $sharedAccess',
+        'answers $status to $who in an activity with shared $sharedAccess',
         async ({ who, sharedAccess, status }) => {
-            const { people, roomId } = await createScene(sharedAccess);
+            const { people, activityId } = await createScene(sharedAccess);
             const author = await createTestUser();
             await prisma.rootUserPermission.create({
-                data: { documentRootId: roomId, userId: author.id, access: Access.RW_User }
+                data: { documentRootId: activityId, userId: author.id, access: Access.RW_User }
             });
-            const document = await createDocument(author.id, roomId);
+            const document = await createDocument(author.id, activityId);
 
             const res = await agentAs(people[who].id).delete(`${API_URL}/documents/${document.id}`);
 
@@ -630,7 +636,7 @@ describe('Deleting documents of others (D6)', () => {
         }
     );
 
-    it('keeps the rule for document roots without a room: only the author deletes', async () => {
+    it('keeps the rule for document roots without an activity: only the author deletes', async () => {
         const reader = await createTestUser();
         const author = await createTestUser();
         const root = await prisma.documentRoot.create({

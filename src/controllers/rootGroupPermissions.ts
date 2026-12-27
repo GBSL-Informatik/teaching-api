@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { roomMemberNotifications, updateRoomSockets } from '../helpers/roomEvents.js';
+import { activityMemberNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
 import RootGroupPermission from '../models/RootGroupPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
@@ -16,13 +16,13 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, groupId or access');
     }
 
-    const { model, roomMembers } = await RootGroupPermission.createModel(
+    const { model, activityMembers } = await RootGroupPermission.createModel(
         (req as any).user!,
         documentRootId,
         groupId,
         access
     );
-    updateRoomSockets(roomMembers);
+    updateActivitySockets(activityMembers);
 
     res.notifications = [
         {
@@ -30,18 +30,18 @@ export const create: RequestHandler<
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
         },
-        ...roomMemberNotifications(roomMembers)
+        ...activityMemberNotifications(activityMembers)
     ];
     res.status(200).json(model);
 };
 
 export const update: RequestHandler<{ id: string }, any, { access: Access }> = async (req, res, next) => {
-    const { model, roomMembers } = await RootGroupPermission.updateModel(
+    const { model, activityMembers } = await RootGroupPermission.updateModel(
         (req as any).user!,
         req.params.id,
         req.body.access
     );
-    updateRoomSockets(roomMembers);
+    updateActivitySockets(activityMembers);
 
     res.notifications = [
         {
@@ -49,14 +49,17 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
         },
-        ...roomMemberNotifications(roomMembers)
+        ...activityMemberNotifications(activityMembers)
     ];
     res.status(200).send(model);
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
-    const { model, roomMembers } = await RootGroupPermission.deleteModel((req as any).user!, req.params.id);
-    updateRoomSockets(roomMembers);
+    const { model, activityMembers } = await RootGroupPermission.deleteModel(
+        (req as any).user!,
+        req.params.id
+    );
+    updateActivitySockets(activityMembers);
 
     res.notifications = [
         {
@@ -64,7 +67,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
             message: { type: RecordType.GroupPermission, id: model.id },
             to: model.groupId
         },
-        ...roomMemberNotifications(roomMembers)
+        ...activityMemberNotifications(activityMembers)
     ];
     res.json(model);
 };

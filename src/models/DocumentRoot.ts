@@ -1,9 +1,9 @@
 import {
     Access,
+    Activity,
     DocumentRoot as DbDocumentRoot,
     Document,
     PrismaClient,
-    Room,
     RootGroupPermission,
     RootUserPermission,
     User
@@ -13,7 +13,7 @@ import {
     asDocumentRootAccess,
     asGroupAccess,
     asUserAccess,
-    canManageRoom,
+    canManageActivity,
     highestAccess,
     NoneAccess,
     ownAccess,
@@ -42,21 +42,21 @@ type Permissions = {
 
 export type ApiDocumentRootWithoutDocuments = Omit<ApiDocumentRoot, 'documents'>;
 
-/** Who gained and who lost access to a room by a change of its document root's access, see #80. */
-export interface RoomMemberChange {
-    room: Room;
+/** Who gained and who lost access to an activity by a change of its document root's access, see #80. */
+export interface ActivityMemberChange {
+    activity: Activity;
     gainedIds: string[];
     lostIds: string[];
-    /** members who may now stream to the room: they gained write access to documents of others */
+    /** members who may now stream to the activity: they gained write access to documents of others */
     gainedWriterIds: string[];
-    /** members who may no longer stream to the room: they lost access, or write access to documents of others */
+    /** members who may no longer stream to the activity: they lost access, or write access to documents of others */
     lostWriterIds: string[];
 }
 
 export interface AccessChange<T> {
     model: T;
-    /** `null` for document roots without a room */
-    roomMembers: RoomMemberChange | null;
+    /** `null` for document roots without an activity */
+    activityMembers: ActivityMemberChange | null;
 }
 
 export type AccessCheckableDocumentRoot = DbDocumentRoot & {
@@ -298,28 +298,28 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             });
         },
         /**
-         * Runs `write`, which changes the access to the document root. The access to the root of a room
-         * is changed by its managers only, and the result tells who gained or lost access to the room (#80).
+         * Runs `write`, which changes the access to the document root. The access to the root of an activity
+         * is changed by its managers only, and the result tells who gained or lost access to the activity (#80).
          */
         async changeAccess<T>(actor: User, id: string, write: () => Promise<T>): Promise<AccessChange<T>> {
-            const room = await prisma.room.findUnique({ where: { id: id } });
-            if (!room) {
-                return { model: await write(), roomMembers: null };
+            const activity = await prisma.activity.findUnique({ where: { id: id } });
+            if (!activity) {
+                return { model: await write(), activityMembers: null };
             }
-            if (!canManageRoom(actor, room)) {
+            if (!canManageActivity(actor, activity)) {
                 throw new HTTP403Error('Not authorized');
             }
 
-            const before = await this._findRoomMembers(room);
+            const before = await this._findActivityMembers(activity);
             const model = await write();
-            const after = await this._findRoomMembers(room);
+            const after = await this._findActivityMembers(activity);
 
             const writesBefore = (userId: string) => RWAccess.has(before.get(userId));
             const writesAfter = (userId: string) => RWAccess.has(after.get(userId));
             return {
                 model: model,
-                roomMembers: {
-                    room: room,
+                activityMembers: {
+                    activity: activity,
                     gainedIds: [...after.keys()].filter((userId) => !before.has(userId)),
                     lostIds: [...before.keys()].filter((userId) => !after.has(userId)),
                     gainedWriterIds: [...after.entries()]
@@ -331,9 +331,9 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 }
             };
         },
-        /** Members of a room: people with own access other than None to its root, apart from its managers (#80). */
-        async findRoomMemberIds(room: Room): Promise<string[]> {
-            return [...(await this._findRoomMembers(room)).keys()];
+        /** Members of an activity: people with own access other than None to its root, apart from its managers (#80). */
+        async findActivityMemberIds(activity: Activity): Promise<string[]> {
+            return [...(await this._findActivityMembers(activity)).keys()];
         },
         /**
          * The access of the actor itself (document root, the actor's groups and user permission),
@@ -405,11 +405,11 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                                 ? {}
                                 : { studentGroup: { users: { some: { userId: actor.id, isAdmin: true } } } }
                     },
-                    room: { select: { ownerId: true } }
+                    activity: { select: { ownerId: true } }
                 }
             });
             // members never receive the permissions of others, see #80
-            const visible = permissions.filter((p) => !p.room || canManageRoom(actor, p.room));
+            const visible = permissions.filter((p) => !p.activity || canManageActivity(actor, p.activity));
             return visible.map((p) => ({
                 id: p.id,
                 access: p.access,
@@ -468,10 +468,10 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 ...documentRoot.rootGroupPermissions.flatMap((p) => p.studentGroup.users.map((u) => u.userId))
             ];
         },
-        /** The members of a room, with what they may do with documents of others */
-        async _findRoomMembers(room: Room): Promise<Map<string, Access>> {
+        /** The members of an activity, with what they may do with documents of others */
+        async _findActivityMembers(activity: Activity): Promise<Map<string, Access>> {
             const documentRoot = await db.findUnique({
-                where: { id: room.id },
+                where: { id: activity.id },
                 include: WITH_ALL_PERMISSIONS
             });
             if (!documentRoot) {
@@ -481,7 +481,10 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             const candidateIds = await this._findCandidateIds(documentRoot);
             const withAccess = candidateIds.filter((userId) => !NoneAccess.has(ownAccessOf(userId)));
             const members = await prisma.user.findMany({
-                where: { id: { in: withAccess, not: room.ownerId ?? undefined }, role: { not: Role.ADMIN } },
+                where: {
+                    id: { in: withAccess, not: activity.ownerId ?? undefined },
+                    role: { not: Role.ADMIN }
+                },
                 select: { id: true }
             });
             return new Map(

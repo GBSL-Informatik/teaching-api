@@ -1,9 +1,13 @@
 import { RequestHandler } from 'express';
+import {
+    activityMemberNotifications,
+    activityRootNotifications,
+    updateActivitySockets
+} from '../helpers/activityEvents.js';
 import readerRooms from '../helpers/readerRooms.js';
-import { roomMemberNotifications, roomRootNotifications, updateRoomSockets } from '../helpers/roomEvents.js';
+import Activity from '../models/Activity.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
-import Room from '../models/Room.js';
 import { hasElevatedAccess } from '../models/User.js';
 import { ChangedRecord, IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';
@@ -91,14 +95,14 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const { model, roomMembers } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
-    updateRoomSockets(roomMembers);
+    const { model, activityMembers } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
+    updateActivitySockets(activityMembers);
 
-    if (roomMembers) {
-        const audience = await Room.findAudience(model.id);
+    if (activityMembers) {
+        const audience = await Activity.findAudience(model.id);
         res.notifications = [
-            ...roomRootNotifications(model, audience),
-            ...roomMemberNotifications(roomMembers)
+            ...activityRootNotifications(model, audience),
+            ...activityMemberNotifications(activityMembers)
         ];
         return res.status(204).send();
     }

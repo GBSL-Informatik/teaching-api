@@ -1,6 +1,12 @@
 import { type JsonObject } from '@prisma/client/runtime/client';
 import { Access, Document as DbDocument, Prisma, PrismaClient, User } from '../../prisma/generated/client.js';
-import { accessToOthers, canManageRoom, NoneAccess, ownAccess, RWAccess } from '../helpers/accessPolicy.js';
+import {
+    accessToOthers,
+    canManageActivity,
+    NoneAccess,
+    ownAccess,
+    RWAccess
+} from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import Logger from '../utils/logger.js';
@@ -306,12 +312,12 @@ function Document(db: PrismaClient['document']) {
         },
 
         async deleteModel(actor: User, id: string) {
-            const room = await prisma.room.findFirst({
+            const activity = await prisma.activity.findFirst({
                 where: { documentRoot: { documents: { some: { id } } } }
             });
-            const managesRoom = !!room && canManageRoom(actor, room);
-            if (!managesRoom) {
-                await this._ensureCanDelete(actor, id, !!room);
+            const managesActivity = !!activity && canManageActivity(actor, activity);
+            if (!managesActivity) {
+                await this._ensureCanDelete(actor, id, !!activity);
             }
 
             const model = (await db.delete({
@@ -368,16 +374,16 @@ function Document(db: PrismaClient['document']) {
         },
 
         /**
-         * The author with RW access deletes a document. In a room, whoever may write documents
+         * The author with RW access deletes a document. In an activity, whoever may write documents
          * of others may also delete them (#80, D6).
          */
-        async _ensureCanDelete(actor: User, id: string, inRoom: boolean) {
+        async _ensureCanDelete(actor: User, id: string, inActivity: boolean) {
             const record = await this.findModel(actor, id);
             if (!record) {
                 throw new HTTP404Error('Document not found');
             }
             const isAuthor = record.document.authorId === actor.id;
-            const canDelete = (isAuthor || inRoom) && RWAccess.has(record.highestPermission);
+            const canDelete = (isAuthor || inActivity) && RWAccess.has(record.highestPermission);
             if (!canDelete) {
                 throw new HTTP403Error('Not authorized');
             }

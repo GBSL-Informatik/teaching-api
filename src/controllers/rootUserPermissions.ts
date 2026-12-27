@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { roomMemberNotifications, updateRoomSockets } from '../helpers/roomEvents.js';
+import { activityMemberNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
 import RootUserPermission from '../models/RootUserPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { IoRoom } from '../routes/socketEvents.js';
@@ -17,13 +17,13 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, userId or access');
     }
 
-    const { model, roomMembers } = await RootUserPermission.createModel(
+    const { model, activityMembers } = await RootUserPermission.createModel(
         (req as any).user!,
         documentRootId,
         userId,
         access
     );
-    updateRoomSockets(roomMembers);
+    updateActivitySockets(activityMembers);
 
     res.notifications = [
         {
@@ -31,7 +31,7 @@ export const create: RequestHandler<
             message: { type: RecordType.UserPermission, record: model },
             to: [model.userId, IoRoom.ADMIN]
         },
-        ...roomMemberNotifications(roomMembers)
+        ...activityMemberNotifications(activityMembers)
     ];
     res.status(200).json(model);
 };
@@ -40,12 +40,12 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
     if (!req.params.id) {
         throw new HTTP400Error('Missing id');
     }
-    const { model, roomMembers } = await RootUserPermission.updateModel(
+    const { model, activityMembers } = await RootUserPermission.updateModel(
         (req as any).user!,
         req.params.id,
         req.body.access
     );
-    updateRoomSockets(roomMembers);
+    updateActivitySockets(activityMembers);
 
     res.notifications = [
         {
@@ -53,7 +53,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
             message: { type: RecordType.UserPermission, record: model },
             to: [model.userId, IoRoom.ADMIN]
         },
-        ...roomMemberNotifications(roomMembers)
+        ...activityMemberNotifications(activityMembers)
     ];
     res.status(200).send(model);
 };
@@ -62,8 +62,11 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
     if (!req.params.id) {
         throw new HTTP400Error('Missing id');
     }
-    const { model, roomMembers } = await RootUserPermission.deleteModel((req as any).user!, req.params.id);
-    updateRoomSockets(roomMembers);
+    const { model, activityMembers } = await RootUserPermission.deleteModel(
+        (req as any).user!,
+        req.params.id
+    );
+    updateActivitySockets(activityMembers);
 
     res.notifications = [
         {
@@ -71,7 +74,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
             message: { type: RecordType.UserPermission, id: model.id },
             to: [model.userId, IoRoom.ADMIN]
         },
-        ...roomMemberNotifications(roomMembers)
+        ...activityMemberNotifications(activityMembers)
     ];
     res.json(model);
 };
