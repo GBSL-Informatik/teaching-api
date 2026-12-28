@@ -1,10 +1,17 @@
 import { randomUUID } from 'crypto';
 import { Access, Activity as DbActivity, Prisma, PrismaClient, User } from '../../prisma/generated/client.js';
-import { accessToOthers, canManageActivity, NoneAccess, ownAccess } from '../helpers/accessPolicy.js';
+import {
+    accessToOthers,
+    asDocumentRootAccess,
+    canManageActivity,
+    NoneAccess,
+    ownAccess
+} from '../helpers/accessPolicy.js';
 import { createDataExtractor } from '../helpers/dataExtractor.js';
 import prisma from '../prisma.js';
 import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import DocumentRoot, {
+    ActivityAudience,
     ApiDocumentRoot,
     ApiDocumentRootWithoutDocuments,
     prepareDocumentRoot
@@ -19,6 +26,8 @@ export interface ApiActivity {
     ownerId: string | null;
     /** for the user who receives the record */
     canManage: boolean;
+    /** own access to the activity's root of the user who receives the record, as access of a document root (#85) */
+    access: Access;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -36,12 +45,6 @@ export interface UpdateConfig {
     ownerId?: string;
 }
 
-/** Who receives the records of an activity: its owner and the admins as managers, and its members (#80). */
-export interface ActivityAudience {
-    ownerId: string | null;
-    memberIds: string[];
-}
-
 /** What a person may do in an activity, for `JOIN_ROOM` */
 export interface ActivityAccess {
     canManage: boolean;
@@ -53,6 +56,8 @@ const SHARED_ACCESSES = new Set<Access>([
     Access.RO_DocumentRoot,
     Access.RW_DocumentRoot
 ]);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const getData = createDataExtractor<UpdateConfig>(['name'], ['ownerId']);
 
@@ -70,7 +75,7 @@ type ActivityWithOwnPermissions = Prisma.ActivityGetPayload<{
     include: ReturnType<typeof withOwnPermissions>;
 }>;
 
-export const prepareActivity = (activity: DbActivity, canManage: boolean): ApiActivity => {
+export const prepareActivity = (activity: DbActivity, canManage: boolean, access: Access): ApiActivity => {
     return {
         id: activity.id,
         listId: activity.listId,
@@ -78,9 +83,18 @@ export const prepareActivity = (activity: DbActivity, canManage: boolean): ApiAc
         name: activity.name,
         ownerId: activity.ownerId,
         canManage: canManage,
+        access: access,
         createdAt: activity.createdAt,
         updatedAt: activity.updatedAt
     };
+};
+
+const prepareFor = (actor: User, activity: ActivityWithOwnPermissions): ApiActivity => {
+    return prepareActivity(
+        activity,
+        canManageActivity(actor, activity),
+        asDocumentRootAccess(ownAccess(activity.documentRoot))
+    );
 };
 
 /** Members see who else has access to an activity, but not who is excluded with access None (D5). */
@@ -97,6 +111,15 @@ export const withoutNonePermissions = (
 /** Managers and members find an activity. People with own access None or without access do not, not even its name. */
 const canFind = (actor: User, activity: ActivityWithOwnPermissions) => {
     return canManageActivity(actor, activity) || !NoneAccess.has(ownAccess(activity.documentRoot));
+};
+
+/** All permissions for managers, those other than None for members */
+const visiblePermissions = (
+    actor: User,
+    activity: DbActivity,
+    documentRoot: ApiDocumentRootWithoutDocuments
+): ApiDocumentRootWithoutDocuments => {
+    return canManageActivity(actor, activity) ? documentRoot : withoutNonePermissions(documentRoot);
 };
 
 const validateCreateConfig = (config: CreateConfig) => {
@@ -122,13 +145,33 @@ function Activity(db: PrismaClient['activity']) {
             });
             return activities
                 .filter((activity) => canFind(actor, activity))
-                .map((activity) => prepareActivity(activity, canManageActivity(actor, activity)));
+                .map((activity) => prepareFor(actor, activity));
+        },
+
+        /** The permissions of the activities of a list the actor finds, as `findPermissions` answers them (#85) */
+        async allPermissions(actor: User, listId: string): Promise<ApiDocumentRootWithoutDocuments[]> {
+            const activities = await db.findMany({
+                where: { listId: listId },
+                include: withOwnPermissions(actor.id)
+            });
+            const found = activities.filter((activity) => canFind(actor, activity));
+            const documentRoots = await prisma.documentRoot.findMany({
+                where: { id: { in: found.map((activity) => activity.id) } },
+                include: { rootUserPermissions: true, rootGroupPermissions: true }
+            });
+            const activityOf = new Map(found.map((activity) => [activity.id, activity]));
+            return documentRoots.flatMap((documentRoot) => {
+                const activity = activityOf.get(documentRoot.id);
+                return activity
+                    ? [visiblePermissions(actor, activity, prepareDocumentRoot(documentRoot))]
+                    : [];
+            });
         },
 
         /** 404 for activities the actor does not find, and for activities that do not exist */
         async findModel(actor: User, id: string): Promise<ApiActivity> {
             const activity = await this._findOrThrow(actor, id);
-            return prepareActivity(activity, canManageActivity(actor, activity));
+            return prepareFor(actor, activity);
         },
 
         /** The root of the activity with all permissions for managers, without those with access None for members */
@@ -138,16 +181,12 @@ function Activity(db: PrismaClient['activity']) {
                 where: { id: id },
                 include: { rootUserPermissions: true, rootGroupPermissions: true }
             });
-            const permissions = prepareDocumentRoot(documentRoot);
-            return canManageActivity(actor, activity) ? permissions : withoutNonePermissions(permissions);
+            return visiblePermissions(actor, activity, prepareDocumentRoot(documentRoot));
         },
 
         /** `null` if there is no activity with this id */
         async findAccess(actor: User, id: string): Promise<ActivityAccess | null> {
-            const activity = await db.findUnique({
-                where: { id: id },
-                include: withOwnPermissions(actor.id)
-            });
+            const activity = await this._findWithOwnPermissions(actor, id);
             if (!activity) {
                 return null;
             }
@@ -161,14 +200,11 @@ function Activity(db: PrismaClient['activity']) {
         },
 
         async findAudience(id: string): Promise<ActivityAudience> {
-            const activity = await db.findUnique({ where: { id: id } });
+            const activity = UUID.test(id) ? await db.findUnique({ where: { id: id } }) : null;
             if (!activity) {
-                return { ownerId: null, memberIds: [] };
+                return { managers: new Map(), members: new Map() };
             }
-            return {
-                ownerId: activity.ownerId,
-                memberIds: await DocumentRoot.findActivityMemberIds(activity)
-            };
+            return DocumentRoot.findActivityAudience(activity);
         },
 
         /** Only the owner has access to a new activity: groups are added explicitly (D4). */
@@ -210,7 +246,8 @@ function Activity(db: PrismaClient['activity']) {
                 });
 
             return {
-                activity: prepareActivity(activity, true),
+                // the owner's permission is the only one of a new root: it is the own access of the actor
+                activity: prepareFor(actor, activity),
                 documentRoot: { ...prepareDocumentRoot(activity.documentRoot), documents: [] }
             };
         },
@@ -235,10 +272,11 @@ function Activity(db: PrismaClient['activity']) {
                 }
                 return tx.activity.update({
                     where: { id: id },
-                    data: { name: update.name?.trim(), ownerId: update.ownerId }
+                    data: { name: update.name?.trim(), ownerId: update.ownerId },
+                    include: withOwnPermissions(actor.id)
                 });
             });
-            return prepareActivity(activity, canManageActivity(actor, activity));
+            return prepareFor(actor, activity);
         },
 
         /** Deletes the document root, and with it the activity, its permissions and all documents (R3). */
@@ -248,18 +286,23 @@ function Activity(db: PrismaClient['activity']) {
                 throw new HTTP403Error('Not authorized');
             }
             await prisma.documentRoot.delete({ where: { id: id } });
-            return prepareActivity(activity, true);
+            return prepareFor(actor, activity);
         },
 
         async _findOrThrow(actor: User, id: string): Promise<ActivityWithOwnPermissions> {
-            const activity = await db.findUnique({
-                where: { id: id },
-                include: withOwnPermissions(actor.id)
-            });
+            const activity = await this._findWithOwnPermissions(actor, id);
             if (!activity || !canFind(actor, activity)) {
                 throw new HTTP404Error('Activity not found');
             }
             return activity;
+        },
+
+        /** `null` also for an id that is not a UUID, which Prisma rejects for a UUID column (#85) */
+        async _findWithOwnPermissions(actor: User, id: string): Promise<ActivityWithOwnPermissions | null> {
+            if (!UUID.test(id)) {
+                return null;
+            }
+            return db.findUnique({ where: { id: id }, include: withOwnPermissions(actor.id) });
         },
 
         async _ensureCanOwn(userId: string) {

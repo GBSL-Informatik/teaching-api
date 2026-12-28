@@ -2,6 +2,7 @@ import express from 'express';
 import {
     permissions as activityPermissions,
     all as allActivities,
+    allPermissions as allActivityPermissions,
     create as createActivity,
     destroy as deleteActivity,
     find as findActivity,
@@ -92,6 +93,8 @@ router.delete('/documentRoots/:id', deleteDocumentRoot);
 
 router.get('/activities', allActivities);
 router.post('/activities', createActivity);
+// before `/activities/:id`, which would take `permissions` as an id
+router.get('/activities/permissions', allActivityPermissions);
 router.get('/activities/:id', findActivity);
 router.get('/activities/:id/permissions', activityPermissions);
 router.put('/activities/:id', updateActivity);

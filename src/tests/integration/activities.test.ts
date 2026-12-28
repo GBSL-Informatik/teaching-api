@@ -7,7 +7,6 @@ import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
 import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, RecordType } from '../../routes/socketEventTypes.js';
-import { IoRoom } from '../../routes/socketEvents.js';
 import { joinRoom, leaveRoom, notify } from '../../socketIoServer.js';
 import { API_URL, agentAs, createFakeSocket, createTestStudentGroup, createTestUser } from './helpers.js';
 
@@ -18,6 +17,15 @@ type Who =
     'owner' | 'admin' | 'otherTeacher' | 'rwMember' | 'roMember' | 'noneByUser' | 'noneByGroup' | 'stranger';
 
 const MANAGERS: Who[] = ['owner', 'admin'];
+/** The own access of the people who find the activity of `createScene` */
+const OWN_ACCESS: Partial<Record<Who, Access>> = {
+    // the user permission RW over the group permission RO of the group the owner administrates
+    owner: Access.RW_DocumentRoot,
+    // the access of the root, without a permission
+    admin: Access.None_DocumentRoot,
+    rwMember: Access.RW_DocumentRoot,
+    roMember: Access.RO_DocumentRoot
+};
 const MEMBERS: Who[] = ['rwMember', 'roMember'];
 const WITHOUT_ACCESS: Who[] = ['otherTeacher', 'noneByUser', 'noneByGroup', 'stranger'];
 
@@ -70,7 +78,7 @@ const createScene = async (sharedAccess: Access = Access.RO_DocumentRoot) => {
     return { people, activityId, klass, otherClass };
 };
 
-/** The receivers, and for activities `canManage`, of each notification of this event and record type */
+/** The receivers, and for activities `canManage` and `access`, of each notification of this event and record type */
 const eventsOf = (event: IoEvent, type: RecordType = RecordType.Activity) => {
     return vi
         .mocked(notify)
@@ -79,7 +87,8 @@ const eventsOf = (event: IoEvent, type: RecordType = RecordType.Activity) => {
         .map((n) => {
             const record = 'record' in n.message ? n.message.record : undefined;
             const canManage = record && 'canManage' in record ? record.canManage : undefined;
-            return { to: [n.to].flat().sort(), canManage };
+            const access = record && 'canManage' in record ? record.access : undefined;
+            return { to: [n.to].flat().sort(), canManage, access };
         });
 };
 
@@ -150,7 +159,8 @@ describe('POST /activities', () => {
             type: 'turtle',
             name: 'Turtle',
             ownerId: teacher.id,
-            canManage: true
+            canManage: true,
+            access: Access.RW_DocumentRoot
         });
         expect(res.body.documentRoot).toMatchObject({
             id,
@@ -163,7 +173,7 @@ describe('POST /activities', () => {
             { id: expect.any(String), access: Access.RW_User, userId: teacher.id }
         ]);
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
-            { to: sorted(teacher.id, IoRoom.ADMIN), canManage: true }
+            { to: [teacher.id], canManage: true, access: Access.RW_DocumentRoot }
         ]);
     });
 
@@ -240,7 +250,12 @@ describe('Finding activities', () => {
             }
             const canManage = MANAGERS.includes(who);
             expect(one.status).toBe(200);
-            expect(one.body).toMatchObject({ id: activityId, name: 'Chat', canManage });
+            expect(one.body).toMatchObject({
+                id: activityId,
+                name: 'Chat',
+                canManage,
+                access: OWN_ACCESS[who]
+            });
             expect(list.body).toEqual([one.body]);
         }
     );
@@ -248,6 +263,18 @@ describe('Finding activities', () => {
     it('answers 404 for an activity that does not exist', async () => {
         const admin = await createTestUser(Role.ADMIN);
         const res = await agentAs(admin.id).get(`${API_URL}/activities/${randomUUID()}`);
+        expect(res.status).toBe(404);
+    });
+
+    // Prisma rejects an id that is not a UUID for a UUID column
+    it.each([
+        { method: 'get', path: '/activities/not-a-uuid' },
+        { method: 'get', path: '/activities/not-a-uuid/permissions' },
+        { method: 'put', path: '/activities/not-a-uuid' },
+        { method: 'delete', path: '/activities/not-a-uuid' }
+    ] as const)('answers 404 to $method $path', async ({ method, path }) => {
+        const admin = await createTestUser(Role.ADMIN);
+        const res = await agentAs(admin.id)[method](`${API_URL}${path}`).send({ name: 'Renamed' });
         expect(res.status).toBe(404);
     });
 
@@ -283,9 +310,23 @@ describe('PUT /activities/:id', () => {
         await agentAs(people.owner.id).put(`${API_URL}/activities/${activityId}`).send({ name: 'Renamed' });
 
         expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
-            { to: sorted(people.owner.id, IoRoom.ADMIN), canManage: true },
-            { to: sorted(people.rwMember.id, people.roMember.id), canManage: false }
+            { to: [people.owner.id], canManage: true, access: Access.RW_DocumentRoot },
+            { to: [people.admin.id], canManage: true, access: Access.None_DocumentRoot },
+            { to: [people.rwMember.id], canManage: false, access: Access.RW_DocumentRoot },
+            { to: [people.roMember.id], canManage: false, access: Access.RO_DocumentRoot }
         ]);
+    });
+
+    // the write access of a new owner is granted in the update: the answer must be read after it
+    it('answers the own access of an admin who takes over the activity', async () => {
+        const { people, activityId } = await createScene();
+
+        const res = await agentAs(people.admin.id)
+            .put(`${API_URL}/activities/${activityId}`)
+            .send({ ownerId: people.admin.id });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ ownerId: people.admin.id, access: Access.RW_DocumentRoot });
     });
 
     it('lets admins change the owner, who gets write access', async () => {
@@ -355,11 +396,10 @@ describe('DELETE /activities/:id', () => {
         expect(await prisma.rootUserPermission.count()).toBe(0);
         expect(await prisma.rootGroupPermission.count()).toBe(0);
 
-        const everyone = sorted(people.owner.id, IoRoom.ADMIN, people.rwMember.id, people.roMember.id);
-        expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([{ to: everyone, canManage: undefined }]);
-        expect(eventsOf(IoEvent.DELETED_RECORD, RecordType.DocumentRoot)).toEqual([
-            { to: everyone, canManage: undefined }
-        ]);
+        const everyone = sorted(people.owner.id, people.admin.id, people.rwMember.id, people.roMember.id);
+        const deleted = { to: everyone, canManage: undefined, access: undefined };
+        expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([deleted]);
+        expect(eventsOf(IoEvent.DELETED_RECORD, RecordType.DocumentRoot)).toEqual([deleted]);
         expect(leaveRoom).toHaveBeenCalledWith(activityId, streamRoomOf(activityId));
         expect(leaveRoom).toHaveBeenCalledWith(activityId, activityId);
     });
@@ -431,7 +471,9 @@ describe('Gaining and losing access', () => {
             .send({ documentRootId: activityId, userId: student.id, access: Access.RO_User });
 
         expect(res.status).toBe(200);
-        expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([{ to: [student.id], canManage: false }]);
+        expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
+            { to: [student.id], canManage: false, access: Access.RO_DocumentRoot }
+        ]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
     });
 
@@ -447,7 +489,7 @@ describe('Gaining and losing access', () => {
 
         expect(res.status).toBe(200);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
-            { to: [people.rwMember.id], canManage: undefined }
+            { to: [people.rwMember.id], canManage: undefined, access: undefined }
         ]);
         expect(leaveRoom).toHaveBeenCalledWith([people.rwMember.id], activityId);
     });
@@ -463,7 +505,7 @@ describe('Gaining and losing access', () => {
         expect(res.status).toBe(200);
         // noneByUser had no access before, the owner manages the activity anyway
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
-            { to: [people.roMember.id], canManage: undefined }
+            { to: [people.roMember.id], canManage: undefined, access: undefined }
         ]);
         expect(leaveRoom).toHaveBeenCalledWith([people.roMember.id], activityId);
     });
@@ -477,7 +519,15 @@ describe('Gaining and losing access', () => {
 
         expect(res.status).toBe(204);
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
-            { to: sorted(people.otherTeacher.id, people.stranger.id), canManage: false }
+            {
+                to: sorted(people.otherTeacher.id, people.stranger.id),
+                canManage: false,
+                access: Access.RO_DocumentRoot
+            }
+        ]);
+        // the access of the root is the own access of the admin, who has no permission
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
+            { to: [people.admin.id], canManage: true, access: Access.RO_DocumentRoot }
         ]);
         const members = sorted(
             people.rwMember.id,
@@ -486,8 +536,8 @@ describe('Gaining and losing access', () => {
             people.stranger.id
         );
         expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot)).toEqual([
-            { to: sorted(IoRoom.ADMIN, people.owner.id), canManage: undefined },
-            { to: members, canManage: undefined }
+            { to: sorted(people.admin.id, people.owner.id), canManage: undefined, access: undefined },
+            { to: members, canManage: undefined, access: undefined }
         ]);
         expect(changedRootFor(people.rwMember.id)).toEqual(accessesOf({ withNone: false }));
         expect(changedRootFor(people.owner.id)).toEqual(accessesOf({ withNone: true }));
@@ -504,6 +554,24 @@ describe('Gaining and losing access', () => {
         expect(res.status).toBe(200);
         expect(vi.mocked(joinRoom).mock.calls).toEqual([[[people.roMember.id], streamRoomOf(activityId)]]);
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
+            { to: [people.roMember.id], canManage: false, access: Access.RW_DocumentRoot }
+        ]);
+    });
+
+    // with shared access RO, the member gains no write access to documents of others: only their own access changes
+    it('sends the activity with the new own access to a member, also without a new stream', async () => {
+        const { people, activityId } = await createScene(Access.RO_DocumentRoot);
+
+        const res = await agentAs(people.owner.id)
+            .post(`${API_URL}/permissions/user`)
+            .send({ documentRootId: activityId, userId: people.roMember.id, access: Access.RW_User });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[], streamRoomOf(activityId)]]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
+            { to: [people.roMember.id], canManage: false, access: Access.RW_DocumentRoot }
+        ]);
     });
 
     it('stops the stream of a member whose write access is withdrawn', async () => {
@@ -539,6 +607,65 @@ describe('GET /activities/:id/permissions', () => {
         if (status === 200) {
             expect(accessesOfRoot(res.body)).toEqual(accessesOf({ withNone }));
         }
+    });
+});
+
+describe('GET /activities/permissions', () => {
+    it.each([
+        ...MANAGERS.map((who) => ({ who, found: true, withNone: true })),
+        ...MEMBERS.map((who) => ({ who, found: true, withNone: false })),
+        ...WITHOUT_ACCESS.map((who) => ({ who, found: false, withNone: false }))
+    ])(
+        'answers the permissions of the list to $who, found: $found, with access None: $withNone',
+        async ({ who, found, withNone }) => {
+            const { people, activityId } = await createScene();
+            const otherList = await agentAs(people.owner.id).post(`${API_URL}/activities`).send({
+                listId: randomUUID(),
+                type: 'simple_chat',
+                name: 'Other',
+                sharedAccess: Access.RO_DocumentRoot
+            });
+            expect(otherList.status).toBe(201);
+
+            const res = await agentAs(people[who].id).get(
+                `${API_URL}/activities/permissions?listId=${LIST_ID}`
+            );
+
+            expect(res.status).toBe(200);
+            if (!found) {
+                expect(res.body).toEqual([]);
+                return;
+            }
+            expect(res.body.map((p: { id: string }) => p.id)).toEqual([activityId]);
+            expect(accessesOfRoot(res.body[0])).toEqual(accessesOf({ withNone }));
+        }
+    );
+
+    // POST /documentRoots/permissions shows teachers only the permissions of their own groups and students
+    it('answers the owner a permission an admin set for a group of another teacher', async () => {
+        const { people, activityId, otherClass } = await createScene();
+        await prisma.rootGroupPermission.create({
+            data: {
+                documentRootId: activityId,
+                studentGroupId: otherClass.id,
+                access: Access.RW_StudentGroup
+            }
+        });
+
+        const res = await agentAs(people.owner.id).get(`${API_URL}/activities/permissions?listId=${LIST_ID}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body[0].groupPermissions).toContainEqual({
+            id: expect.any(String),
+            groupId: otherClass.id,
+            access: Access.RW_StudentGroup
+        });
+    });
+
+    it('requires a listId', async () => {
+        const student = await createTestUser();
+        const res = await agentAs(student.id).get(`${API_URL}/activities/permissions`);
+        expect(res.status).toBe(400);
     });
 });
 

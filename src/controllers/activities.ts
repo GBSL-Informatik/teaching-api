@@ -26,6 +26,14 @@ export const permissions: RequestHandler<{ id: string }> = async (req, res, next
     res.json(permissions);
 };
 
+export const allPermissions: RequestHandler<any, any, any, { listId?: string }> = async (req, res, next) => {
+    if (!req.query.listId) {
+        throw new HTTP400Error('Missing listId');
+    }
+    const permissions = await Activity.allPermissions(req.user!, req.query.listId);
+    res.json(permissions);
+};
+
 export const create: RequestHandler<any, any, CreateConfig> = async (req, res, next) => {
     const model = await Activity.createModel(req.user!, req.body);
     const audience = await Activity.findAudience(model.activity.id);

@@ -5,7 +5,6 @@ import {
     updateActivitySockets
 } from '../helpers/activityEvents.js';
 import readerRooms from '../helpers/readerRooms.js';
-import Activity from '../models/Activity.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
 import { hasElevatedAccess } from '../models/User.js';
@@ -99,9 +98,8 @@ export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (
     updateActivitySockets(activityMembers);
 
     if (activityMembers) {
-        const audience = await Activity.findAudience(model.id);
         res.notifications = [
-            ...activityRootNotifications(model, audience),
+            ...activityRootNotifications(model, activityMembers.audience),
             ...activityMemberNotifications(activityMembers)
         ];
         return res.status(204).send();

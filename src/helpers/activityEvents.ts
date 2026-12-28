@@ -1,42 +1,39 @@
+import { type Access, type Activity } from '../../prisma/generated/client.js';
+import { prepareActivity, withoutNonePermissions } from '../models/Activity.js';
 import {
     type ActivityAudience,
-    type ApiActivity,
-    prepareActivity,
-    withoutNonePermissions
-} from '../models/Activity.js';
-import { type ActivityMemberChange, type ApiDocumentRootWithoutDocuments } from '../models/DocumentRoot.js';
+    type ActivityMemberChange,
+    type ApiDocumentRootWithoutDocuments
+} from '../models/DocumentRoot.js';
 import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
-import { IoRoom } from '../routes/socketEvents.js';
 import { IoEvent, type NewRecord, type Notification, RecordType } from '../routes/socketEventTypes.js';
 import { joinRoom, leaveRoom } from '../socketIoServer.js';
 
 // The socket notifications and socket room changes of activities (#80).
-// Not in the Activity model: importing IoRoom there would be circular, as for readerRooms.
+// Not in the Activity model: importing the socket server there would be circular.
 
 /**
  * Activity records go to resolved users, never to group rooms: a group member with a user permission None
- * must not get the activity. Managers get `canManage: true`, members `false`.
+ * must not get the activity. Managers get `canManage: true`, members `false`, everyone their own access.
  */
 export const activityRecordNotifications = (
     event: IoEvent.NEW_RECORD | IoEvent.CHANGED_RECORD,
-    activity: ApiActivity,
+    activity: Activity,
     audience: ActivityAudience
 ): Notification[] => {
-    return toManagersAndMembers(
-        event,
-        { type: RecordType.Activity, record: { ...activity, canManage: true } },
-        { type: RecordType.Activity, record: { ...activity, canManage: false } },
-        audience
-    );
+    return [
+        ...recordsByAccess(event, activity, true, audience.managers),
+        ...recordsByAccess(event, activity, false, audience.members)
+    ];
 };
 
 export const activityDeletedNotifications = (id: string, audience: ActivityAudience): Notification[] => {
-    const to = [...managerRooms(audience), ...audience.memberIds];
-    return [
+    const to = everyoneIn(audience);
+    return withUsers([
         { event: IoEvent.DELETED_RECORD, message: { type: RecordType.Activity, id: id }, to: to },
         // open pages of the activity notice that its content is gone (R4)
         { event: IoEvent.DELETED_RECORD, message: { type: RecordType.DocumentRoot, id: id }, to: to }
-    ];
+    ]);
 };
 
 /** The changed root of an activity: with all permissions for its managers, without those with access None for members */
@@ -52,23 +49,34 @@ export const activityRootNotifications = (
     );
 };
 
-/** Gaining access to an activity counts as a new activity for that person, losing it as a deleted one (R9, R10). */
+/**
+ * Gaining access to an activity counts as a new activity for that person, losing it as a deleted one (R9, R10).
+ * Who keeps access with another own access gets the changed activity (#85).
+ */
 export const activityMemberNotifications = (change: ActivityMemberChange | null): Notification[] => {
     if (!change) {
         return [];
     }
-    const notifications: Notification[] = [];
-    if (change.gainedIds.length > 0) {
-        notifications.push({
-            event: IoEvent.NEW_RECORD,
-            message: { type: RecordType.Activity, record: prepareActivity(change.activity, false) },
-            to: change.gainedIds
-        });
-    }
+    const { activity, audience } = change;
+    const notifications: Notification[] = [
+        ...recordsByAccess(IoEvent.NEW_RECORD, activity, false, only(audience.members, change.gainedIds)),
+        ...recordsByAccess(
+            IoEvent.CHANGED_RECORD,
+            activity,
+            true,
+            only(audience.managers, change.changedAccessIds)
+        ),
+        ...recordsByAccess(
+            IoEvent.CHANGED_RECORD,
+            activity,
+            false,
+            only(audience.members, change.changedAccessIds)
+        )
+    ];
     if (change.lostIds.length > 0) {
         notifications.push({
             event: IoEvent.DELETED_RECORD,
-            message: { type: RecordType.Activity, id: change.activity.id },
+            message: { type: RecordType.Activity, id: activity.id },
             to: change.lostIds
         });
     }
@@ -95,8 +103,30 @@ export const closeActivity = (id: string) => {
     leaveRoom(id, id);
 };
 
-const managerRooms = (audience: ActivityAudience): string[] => {
-    return audience.ownerId ? [audience.ownerId, IoRoom.ADMIN] : [IoRoom.ADMIN];
+const everyoneIn = (audience: ActivityAudience): string[] => {
+    return [...audience.managers.keys(), ...audience.members.keys()];
+};
+
+const only = (accesses: Map<string, Access>, userIds: string[]): Map<string, Access> => {
+    return new Map([...accesses].filter(([userId]) => userIds.includes(userId)));
+};
+
+/** One record per own access: a record tells the user who receives it their own access (#85) */
+const recordsByAccess = (
+    event: IoEvent.NEW_RECORD | IoEvent.CHANGED_RECORD,
+    activity: Activity,
+    canManage: boolean,
+    accesses: Map<string, Access>
+): Notification[] => {
+    const userIdsByAccess = new Map<Access, string[]>();
+    accesses.forEach((access, userId) => {
+        userIdsByAccess.set(access, [...(userIdsByAccess.get(access) ?? []), userId]);
+    });
+    return [...userIdsByAccess].map(([access, userIds]) => ({
+        event: event,
+        message: { type: RecordType.Activity, record: prepareActivity(activity, canManage, access) },
+        to: userIds
+    }));
 };
 
 const toManagersAndMembers = (
@@ -105,9 +135,13 @@ const toManagersAndMembers = (
     forMembers: NewRecord<RecordType>,
     audience: ActivityAudience
 ): Notification[] => {
-    const managers: Notification = { event: event, message: forManagers, to: managerRooms(audience) };
-    if (audience.memberIds.length === 0) {
-        return [managers];
-    }
-    return [managers, { event: event, message: forMembers, to: audience.memberIds }];
+    return withUsers([
+        { event: event, message: forManagers, to: [...audience.managers.keys()] },
+        { event: event, message: forMembers, to: [...audience.members.keys()] }
+    ]);
+};
+
+/** socket.io sends a message to no rooms to everyone, e.g. for an activity without owner and without admins */
+const withUsers = (notifications: Notification[]): Notification[] => {
+    return notifications.filter((notification) => notification.to.length > 0);
 };

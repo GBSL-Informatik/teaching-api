@@ -42,15 +42,35 @@ type Permissions = {
 
 export type ApiDocumentRootWithoutDocuments = Omit<ApiDocumentRoot, 'documents'>;
 
+/**
+ * Who receives the records of an activity, with their own access to its root as access of a document root (#80, #85).
+ * Members are the people with own access other than None, apart from its managers.
+ */
+export interface ActivityAudience {
+    /** its owner and the admins */
+    managers: Map<string, Access>;
+    members: Map<string, Access>;
+}
+
 /** Who gained and who lost access to an activity by a change of its document root's access, see #80. */
 export interface ActivityMemberChange {
     activity: Activity;
+    /** the audience after the change */
+    audience: ActivityAudience;
     gainedIds: string[];
     lostIds: string[];
+    /** managers and members who kept access, but whose own access changed, e.g. from RO to RW (#85) */
+    changedAccessIds: string[];
     /** members who may now stream to the activity: they gained write access to documents of others */
     gainedWriterIds: string[];
     /** members who may no longer stream to the activity: they lost access, or write access to documents of others */
     lostWriterIds: string[];
+}
+
+/** The audience of an activity, and the members who may write documents of others */
+interface ActivityAccesses {
+    audience: ActivityAudience;
+    writerIds: Set<string>;
 }
 
 export interface AccessChange<T> {
@@ -143,6 +163,10 @@ const ownAccessResolver = (documentRoot: DocumentRootWithAllPermissions) => {
             ])
         );
     };
+};
+
+const ownAccessIn = (audience: ActivityAudience, userId: string): Access | undefined => {
+    return audience.managers.get(userId) ?? audience.members.get(userId);
 };
 
 const { ADMIN_USER_GROUP_ID } = process.env;
@@ -310,30 +334,33 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 throw new HTTP403Error('Not authorized');
             }
 
-            const before = await this._findActivityMembers(activity);
+            const before = await this._findActivityAccesses(activity);
             const model = await write();
-            const after = await this._findActivityMembers(activity);
+            const after = await this._findActivityAccesses(activity);
 
-            const writesBefore = (userId: string) => RWAccess.has(before.get(userId));
-            const writesAfter = (userId: string) => RWAccess.has(after.get(userId));
+            const everyoneAfter = [...after.audience.managers.keys(), ...after.audience.members.keys()];
             return {
                 model: model,
                 activityMembers: {
                     activity: activity,
-                    gainedIds: [...after.keys()].filter((userId) => !before.has(userId)),
-                    lostIds: [...before.keys()].filter((userId) => !after.has(userId)),
-                    gainedWriterIds: [...after.entries()]
-                        .filter(([userId, access]) => RWAccess.has(access) && !writesBefore(userId))
-                        .map(([userId]) => userId),
-                    lostWriterIds: [...before.entries()]
-                        .filter(([userId, access]) => RWAccess.has(access) && !writesAfter(userId))
-                        .map(([userId]) => userId)
+                    audience: after.audience,
+                    gainedIds: [...after.audience.members.keys()].filter(
+                        (id) => !before.audience.members.has(id)
+                    ),
+                    lostIds: [...before.audience.members.keys()].filter(
+                        (id) => !after.audience.members.has(id)
+                    ),
+                    changedAccessIds: everyoneAfter.filter((id) => {
+                        const accessBefore = ownAccessIn(before.audience, id);
+                        return !!accessBefore && accessBefore !== ownAccessIn(after.audience, id);
+                    }),
+                    gainedWriterIds: [...after.writerIds].filter((id) => !before.writerIds.has(id)),
+                    lostWriterIds: [...before.writerIds].filter((id) => !after.writerIds.has(id))
                 }
             };
         },
-        /** Members of an activity: people with own access other than None to its root, apart from its managers (#80). */
-        async findActivityMemberIds(activity: Activity): Promise<string[]> {
-            return [...(await this._findActivityMembers(activity)).keys()];
+        async findActivityAudience(activity: Activity): Promise<ActivityAudience> {
+            return (await this._findActivityAccesses(activity)).audience;
         },
         /**
          * The access of the actor itself (document root, the actor's groups and user permission),
@@ -468,28 +495,33 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 ...documentRoot.rootGroupPermissions.flatMap((p) => p.studentGroup.users.map((u) => u.userId))
             ];
         },
-        /** The members of an activity, with what they may do with documents of others */
-        async _findActivityMembers(activity: Activity): Promise<Map<string, Access>> {
+        async _findActivityAccesses(activity: Activity): Promise<ActivityAccesses> {
             const documentRoot = await db.findUnique({
                 where: { id: activity.id },
                 include: WITH_ALL_PERMISSIONS
             });
             if (!documentRoot) {
-                return new Map();
+                return { audience: { managers: new Map(), members: new Map() }, writerIds: new Set() };
             }
-            const ownAccessOf = ownAccessResolver(documentRoot);
+            const resolveOwnAccess = ownAccessResolver(documentRoot);
+            const ownAccessOf = (userId: string) => asDocumentRootAccess(resolveOwnAccess(userId));
+
+            const admins = await prisma.user.findMany({ where: { role: Role.ADMIN }, select: { id: true } });
+            const managerIds = [...(activity.ownerId ? [activity.ownerId] : []), ...admins.map((a) => a.id)];
             const candidateIds = await this._findCandidateIds(documentRoot);
-            const withAccess = candidateIds.filter((userId) => !NoneAccess.has(ownAccessOf(userId)));
-            const members = await prisma.user.findMany({
-                where: {
-                    id: { in: withAccess, not: activity.ownerId ?? undefined },
-                    role: { not: Role.ADMIN }
-                },
-                select: { id: true }
-            });
-            return new Map(
-                members.map(({ id }) => [id, accessToOthers(ownAccessOf(id), documentRoot.sharedAccess)])
+            const memberIds = [...new Set(candidateIds)].filter(
+                (userId) => !managerIds.includes(userId) && !NoneAccess.has(ownAccessOf(userId))
             );
+            const writerIds = memberIds.filter((userId) =>
+                RWAccess.has(accessToOthers(ownAccessOf(userId), documentRoot.sharedAccess))
+            );
+            return {
+                audience: {
+                    managers: new Map(managerIds.map((userId) => [userId, ownAccessOf(userId)])),
+                    members: new Map(memberIds.map((userId) => [userId, ownAccessOf(userId)]))
+                },
+                writerIds: new Set(writerIds)
+            };
         },
         async _checkAdminUserGroup(): Promise<boolean> {
             if (!ADMIN_USER_GROUP_ID || ADMIN_USER_GROUP.checked) {
