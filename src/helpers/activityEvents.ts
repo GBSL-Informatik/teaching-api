@@ -58,7 +58,7 @@ export const activityMemberNotifications = (change: ActivityMemberChange | null)
         return [];
     }
     const { activity, audience } = change;
-    const notifications: Notification[] = [
+    return withUsers([
         ...recordsByAccess(IoEvent.NEW_RECORD, activity, false, only(audience.members, change.gainedIds)),
         ...recordsByAccess(
             IoEvent.CHANGED_RECORD,
@@ -71,16 +71,13 @@ export const activityMemberNotifications = (change: ActivityMemberChange | null)
             activity,
             false,
             only(audience.members, change.changedAccessIds)
-        )
-    ];
-    if (change.lostIds.length > 0) {
-        notifications.push({
+        ),
+        {
             event: IoEvent.DELETED_RECORD,
             message: { type: RecordType.Activity, id: activity.id },
             to: change.lostIds
-        });
-    }
-    return notifications;
+        }
+    ]);
 };
 
 /**
@@ -141,7 +138,7 @@ const toManagersAndMembers = (
     ]);
 };
 
-/** socket.io sends a message to no rooms to everyone, e.g. for an activity without owner and without admins */
+/** Leaves out notifications for nobody, e.g. when no one lost access */
 const withUsers = (notifications: Notification[]): Notification[] => {
     return notifications.filter((notification) => notification.to.length > 0);
 };

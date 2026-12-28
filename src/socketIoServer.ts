@@ -46,6 +46,10 @@ export const leaveRoom = (from: string | string[], roomId: string) => {
 };
 
 export const notify = (notification: Notification, sid?: string) => {
+    if (notification.to.length === 0) {
+        // `to([])` would address every socket
+        return;
+    }
     const io = getIo();
     const except: string[] = [];
     /** ignore this socket */
