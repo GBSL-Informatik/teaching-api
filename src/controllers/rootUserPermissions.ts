@@ -18,7 +18,7 @@ export const create: RequestHandler<
     }
 
     const { model, activityChange } = await RootUserPermission.createModel(
-        (req as any).user!,
+        req.user!,
         documentRootId,
         userId,
         access
@@ -41,7 +41,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
         throw new HTTP400Error('Missing id');
     }
     const { model, activityChange } = await RootUserPermission.updateModel(
-        (req as any).user!,
+        req.user!,
         req.params.id,
         req.body.access
     );
@@ -62,7 +62,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
     if (!req.params.id) {
         throw new HTTP400Error('Missing id');
     }
-    const { model, activityChange } = await RootUserPermission.deleteModel((req as any).user!, req.params.id);
+    const { model, activityChange } = await RootUserPermission.deleteModel(req.user!, req.params.id);
     updateActivitySockets(activityChange);
 
     res.notifications = [

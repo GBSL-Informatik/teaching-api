@@ -17,7 +17,7 @@ export const create: RequestHandler<
     }
 
     const { model, activityChange } = await RootGroupPermission.createModel(
-        (req as any).user!,
+        req.user!,
         documentRootId,
         groupId,
         access
@@ -37,7 +37,7 @@ export const create: RequestHandler<
 
 export const update: RequestHandler<{ id: string }, any, { access: Access }> = async (req, res, next) => {
     const { model, activityChange } = await RootGroupPermission.updateModel(
-        (req as any).user!,
+        req.user!,
         req.params.id,
         req.body.access
     );
@@ -55,10 +55,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
-    const { model, activityChange } = await RootGroupPermission.deleteModel(
-        (req as any).user!,
-        req.params.id
-    );
+    const { model, activityChange } = await RootGroupPermission.deleteModel(req.user!, req.params.id);
     updateActivitySockets(activityChange);
 
     res.notifications = [
