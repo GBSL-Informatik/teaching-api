@@ -196,6 +196,7 @@ describe('POST /activities', () => {
     it.each([
         { name: 'an empty name', body: { name: ' ' } },
         { name: 'an empty type', body: { type: '' } },
+        { name: 'a name that is not a string', body: { name: 0 } },
         { name: 'no listId', body: { listId: undefined } },
         { name: 'a user access as shared access', body: { sharedAccess: Access.RW_User } }
     ])('rejects $name', async ({ body }) => {
@@ -307,6 +308,16 @@ describe('PUT /activities/:id', () => {
         expect(res.status).toBe(status);
         const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
         expect(activity.name).toBe(status === 200 ? 'Renamed' : 'Chat');
+    });
+
+    it.each([{ name: ' ' }, { name: 0 }])('rejects the name $name', async ({ name }) => {
+        const { people, activityId } = await createScene();
+
+        const res = await agentAs(people.owner.id).put(`${API_URL}/activities/${activityId}`).send({ name });
+
+        expect(res.status).toBe(400);
+        const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+        expect(activity.name).toBe('Chat');
     });
 
     it('sends the change to the managers and to the members, but not to group rooms', async () => {

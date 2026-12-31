@@ -123,8 +123,13 @@ const visiblePermissions = (
     return canManageActivity(actor, activity) ? documentRoot : withoutNonePermissions(documentRoot);
 };
 
+/** Also for values that are not strings: a JSON body may hold any value */
+const isBlank = (value: unknown) => {
+    return typeof value !== 'string' || !value.trim();
+};
+
 const validateCreateConfig = (config: CreateConfig) => {
-    if (!config.listId || !config.type?.trim() || !config.name?.trim()) {
+    if (!config.listId || isBlank(config.type) || isBlank(config.name)) {
         throw new HTTP400Error('Missing listId, type or name');
     }
     if (!SHARED_ACCESSES.has(config.sharedAccess)) {
@@ -263,7 +268,7 @@ function Activity(db: PrismaClient['activity']) {
                 throw new HTTP403Error('Not authorized');
             }
             const update = getData(data, true);
-            if (update.name !== undefined && !update.name.trim()) {
+            if (update.name !== undefined && isBlank(update.name)) {
                 throw new HTTP400Error('The name must not be empty');
             }
             if (update.ownerId) {
