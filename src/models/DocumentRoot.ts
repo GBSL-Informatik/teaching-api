@@ -52,22 +52,26 @@ export interface ActivityAudience {
     members: Map<string, Access>;
 }
 
-/** Who gained and who lost access to an activity by a change of its document root's access, see #80. */
-export interface ActivityMemberChange {
+/**
+ * How the audience of an activity changed by a change of its document root's access (#80) or of its owner (#86):
+ * who gained or lost access, and who keeps it with another own access.
+ */
+export interface ActivityAudienceChange {
+    /** the activity after the change */
     activity: Activity;
     /** the audience after the change */
     audience: ActivityAudience;
     gainedIds: string[];
     lostIds: string[];
-    /** managers and members who kept access, but whose own access changed, e.g. from RO to RW (#85) */
-    changedAccessIds: string[];
-    /** members who may now stream to the activity: they gained write access to documents of others */
+    /** who kept access, with another own access, e.g. from RO to RW (#85) */
+    changedIds: string[];
+    /** who may now stream to the activity: managers, and members with write access to documents of others */
     gainedWriterIds: string[];
-    /** members who may no longer stream to the activity: they lost access, or write access to documents of others */
+    /** who may no longer stream to the activity */
     lostWriterIds: string[];
 }
 
-/** The audience of an activity, and the members who may write documents of others */
+/** The audience of an activity, and who may stream to it: its managers and the members who write documents of others */
 interface ActivityAccesses {
     audience: ActivityAudience;
     writerIds: Set<string>;
@@ -76,7 +80,7 @@ interface ActivityAccesses {
 export interface AccessChange<T> {
     model: T;
     /** `null` for document roots without an activity */
-    activityMembers: ActivityMemberChange | null;
+    activityChange: ActivityAudienceChange | null;
 }
 
 export type AccessCheckableDocumentRoot = DbDocumentRoot & {
@@ -167,6 +171,27 @@ const ownAccessResolver = (documentRoot: DocumentRootWithAllPermissions) => {
 
 const ownAccessIn = (audience: ActivityAudience, userId: string): Access | undefined => {
     return audience.managers.get(userId) ?? audience.members.get(userId);
+};
+
+const compareAccesses = (
+    activity: Activity,
+    before: ActivityAccesses,
+    after: ActivityAccesses
+): ActivityAudienceChange => {
+    const everyoneBefore = [...before.audience.managers.keys(), ...before.audience.members.keys()];
+    const everyoneAfter = [...after.audience.managers.keys(), ...after.audience.members.keys()];
+    return {
+        activity: activity,
+        audience: after.audience,
+        gainedIds: everyoneAfter.filter((userId) => !ownAccessIn(before.audience, userId)),
+        lostIds: everyoneBefore.filter((userId) => !ownAccessIn(after.audience, userId)),
+        changedIds: everyoneAfter.filter((userId) => {
+            const accessBefore = ownAccessIn(before.audience, userId);
+            return !!accessBefore && accessBefore !== ownAccessIn(after.audience, userId);
+        }),
+        gainedWriterIds: [...after.writerIds].filter((userId) => !before.writerIds.has(userId)),
+        lostWriterIds: [...before.writerIds].filter((userId) => !after.writerIds.has(userId))
+    };
 };
 
 const { ADMIN_USER_GROUP_ID } = process.env;
@@ -328,7 +353,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
         async changeAccess<T>(actor: User, id: string, write: () => Promise<T>): Promise<AccessChange<T>> {
             const activity = await prisma.activity.findUnique({ where: { id: id } });
             if (!activity) {
-                return { model: await write(), activityMembers: null };
+                return { model: await write(), activityChange: null };
             }
             if (!canManageActivity(actor, activity)) {
                 throw new HTTP403Error('Not authorized');
@@ -336,28 +361,11 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
 
             const before = await this._findActivityAccesses(activity);
             const model = await write();
-            const after = await this._findActivityAccesses(activity);
+            // the write may change the owner, and with it the managers (#86)
+            const changed = await prisma.activity.findUniqueOrThrow({ where: { id: id } });
+            const after = await this._findActivityAccesses(changed);
 
-            const everyoneAfter = [...after.audience.managers.keys(), ...after.audience.members.keys()];
-            return {
-                model: model,
-                activityMembers: {
-                    activity: activity,
-                    audience: after.audience,
-                    gainedIds: [...after.audience.members.keys()].filter(
-                        (id) => !before.audience.members.has(id)
-                    ),
-                    lostIds: [...before.audience.members.keys()].filter(
-                        (id) => !after.audience.members.has(id)
-                    ),
-                    changedAccessIds: everyoneAfter.filter((id) => {
-                        const accessBefore = ownAccessIn(before.audience, id);
-                        return !!accessBefore && accessBefore !== ownAccessIn(after.audience, id);
-                    }),
-                    gainedWriterIds: [...after.writerIds].filter((id) => !before.writerIds.has(id)),
-                    lostWriterIds: [...before.writerIds].filter((id) => !after.writerIds.has(id))
-                }
-            };
+            return { model: model, activityChange: compareAccesses(changed, before, after) };
         },
         async findActivityAudience(activity: Activity): Promise<ActivityAudience> {
             return (await this._findActivityAccesses(activity)).audience;
@@ -512,7 +520,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             const memberIds = [...new Set(candidateIds)].filter(
                 (userId) => !managerIds.includes(userId) && !NoneAccess.has(ownAccessOf(userId))
             );
-            const writerIds = memberIds.filter((userId) =>
+            const memberWriterIds = memberIds.filter((userId) =>
                 RWAccess.has(accessToOthers(ownAccessOf(userId), documentRoot.sharedAccess))
             );
             return {
@@ -520,7 +528,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                     managers: new Map(managerIds.map((userId) => [userId, ownAccessOf(userId)])),
                     members: new Map(memberIds.map((userId) => [userId, ownAccessOf(userId)]))
                 },
-                writerIds: new Set(writerIds)
+                writerIds: new Set([...managerIds, ...memberWriterIds])
             };
         },
         async _checkAdminUserGroup(): Promise<boolean> {

@@ -329,8 +329,65 @@ describe('PUT /activities/:id', () => {
         expect(res.body).toMatchObject({ ownerId: people.admin.id, access: Access.RW_DocumentRoot });
     });
 
-    it('lets admins change the owner, who gets write access', async () => {
+    it.each(CASES)('answers $status to $who transferring the activity', async ({ who, status }) => {
         const { people, activityId } = await createScene();
+        const newOwner = await createTestUser(Role.TEACHER);
+
+        const res = await agentAs(people[who].id)
+            .put(`${API_URL}/activities/${activityId}`)
+            .send({ ownerId: newOwner.id });
+
+        expect(res.status).toBe(status);
+        const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+        expect(activity.ownerId).toBe(status === 200 ? newOwner.id : people.owner.id);
+    });
+
+    it('hands the activity over: the new owner manages and streams, the previous owner stays a member', async () => {
+        const { people, activityId } = await createScene();
+        const newOwner = await createTestUser(Role.TEACHER);
+
+        const res = await agentAs(people.owner.id)
+            .put(`${API_URL}/activities/${activityId}`)
+            .send({ ownerId: newOwner.id });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({
+            ownerId: newOwner.id,
+            canManage: false,
+            access: Access.RW_DocumentRoot
+        });
+        const permissions = await prisma.rootUserPermission.findMany({
+            where: { documentRootId: activityId, userId: { in: [newOwner.id, people.owner.id] } }
+        });
+        expect(permissions.map((p) => p.access)).toEqual([Access.RW_User, Access.RW_User]);
+
+        expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
+            { to: [newOwner.id], canManage: true, access: Access.RW_DocumentRoot }
+        ]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
+            { to: [people.admin.id], canManage: true, access: Access.None_DocumentRoot },
+            {
+                to: sorted(people.owner.id, people.rwMember.id),
+                canManage: false,
+                access: Access.RW_DocumentRoot
+            },
+            { to: [people.roMember.id], canManage: false, access: Access.RO_DocumentRoot }
+        ]);
+        // with shared access RO, the previous owner no longer writes documents of others
+        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[newOwner.id], streamRoomOf(activityId)]]);
+        expect(vi.mocked(leaveRoom).mock.calls).toEqual([
+            [[people.owner.id], streamRoomOf(activityId)],
+            [[], activityId]
+        ]);
+    });
+
+    // only a manager without access of their own loses the activity with the transfer
+    it('deletes the activity for a previous owner whose own access is None', async () => {
+        const { people, activityId } = await createScene();
+        await prisma.rootUserPermission.updateMany({
+            where: { documentRootId: activityId, userId: people.owner.id },
+            data: { access: Access.None_User }
+        });
         const newOwner = await createTestUser(Role.TEACHER);
 
         const res = await agentAs(people.admin.id)
@@ -338,32 +395,22 @@ describe('PUT /activities/:id', () => {
             .send({ ownerId: newOwner.id });
 
         expect(res.status).toBe(200);
-        expect(res.body.ownerId).toBe(newOwner.id);
-        const permissions = await prisma.rootUserPermission.findMany({
-            where: { documentRootId: activityId, userId: newOwner.id }
-        });
-        expect(permissions.map((p) => p.access)).toEqual([Access.RW_User]);
-    });
-
-    it('ignores a new owner sent by the owner', async () => {
-        const { people, activityId } = await createScene();
-
-        const res = await agentAs(people.owner.id)
-            .put(`${API_URL}/activities/${activityId}`)
-            .send({ ownerId: people.otherTeacher.id });
-
-        expect(res.status).toBe(200);
-        expect(res.body.ownerId).toBe(people.owner.id);
+        expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
+            { to: [people.owner.id], canManage: undefined, access: undefined }
+        ]);
+        expect(leaveRoom).toHaveBeenCalledWith([people.owner.id], activityId);
     });
 
     it('rejects a student as owner', async () => {
         const { people, activityId } = await createScene();
 
-        const res = await agentAs(people.admin.id)
+        const res = await agentAs(people.owner.id)
             .put(`${API_URL}/activities/${activityId}`)
             .send({ ownerId: people.rwMember.id });
 
         expect(res.status).toBe(400);
+        const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+        expect(activity.ownerId).toBe(people.owner.id);
     });
 });
 

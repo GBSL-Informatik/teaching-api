@@ -2,7 +2,9 @@ import { RequestHandler } from 'express';
 import {
     activityDeletedNotifications,
     activityRecordNotifications,
-    closeActivity
+    activityUpdateNotifications,
+    closeActivity,
+    updateActivitySockets
 } from '../helpers/activityEvents.js';
 import Activity, { CreateConfig, UpdateConfig } from '../models/Activity.js';
 import { IoEvent } from '../routes/socketEventTypes.js';
@@ -43,11 +45,11 @@ export const create: RequestHandler<any, any, CreateConfig> = async (req, res, n
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const activity = await Activity.updateModel(req.user!, req.params.id, req.body);
-    const audience = await Activity.findAudience(activity.id);
+    const { model, activityChange } = await Activity.updateModel(req.user!, req.params.id, req.body);
+    updateActivitySockets(activityChange);
 
-    res.notifications = activityRecordNotifications(IoEvent.CHANGED_RECORD, activity, audience);
-    res.json(activity);
+    res.notifications = activityUpdateNotifications(activityChange);
+    res.json(model);
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {

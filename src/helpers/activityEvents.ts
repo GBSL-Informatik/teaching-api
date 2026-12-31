@@ -2,7 +2,7 @@ import { type Access, type Activity } from '../../prisma/generated/client.js';
 import { prepareActivity, withoutNonePermissions } from '../models/Activity.js';
 import {
     type ActivityAudience,
-    type ActivityMemberChange,
+    type ActivityAudienceChange,
     type ApiDocumentRootWithoutDocuments
 } from '../models/DocumentRoot.js';
 import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
@@ -21,10 +21,7 @@ export const activityRecordNotifications = (
     activity: Activity,
     audience: ActivityAudience
 ): Notification[] => {
-    return [
-        ...recordsByAccess(event, activity, true, audience.managers),
-        ...recordsByAccess(event, activity, false, audience.members)
-    ];
+    return recordsTo(event, activity, audience, everyoneIn(audience));
 };
 
 export const activityDeletedNotifications = (id: string, audience: ActivityAudience): Notification[] => {
@@ -53,31 +50,20 @@ export const activityRootNotifications = (
  * Gaining access to an activity counts as a new activity for that person, losing it as a deleted one (R9, R10).
  * Who keeps access with another own access gets the changed activity (#85).
  */
-export const activityMemberNotifications = (change: ActivityMemberChange | null): Notification[] => {
+export const activityAccessNotifications = (change: ActivityAudienceChange | null): Notification[] => {
     if (!change) {
         return [];
     }
-    const { activity, audience } = change;
-    return withUsers([
-        ...recordsByAccess(IoEvent.NEW_RECORD, activity, false, only(audience.members, change.gainedIds)),
-        ...recordsByAccess(
-            IoEvent.CHANGED_RECORD,
-            activity,
-            true,
-            only(audience.managers, change.changedAccessIds)
-        ),
-        ...recordsByAccess(
-            IoEvent.CHANGED_RECORD,
-            activity,
-            false,
-            only(audience.members, change.changedAccessIds)
-        ),
-        {
-            event: IoEvent.DELETED_RECORD,
-            message: { type: RecordType.Activity, id: activity.id },
-            to: change.lostIds
-        }
-    ]);
+    return audienceChangeNotifications(change, change.changedIds);
+};
+
+/** A renamed or transferred activity (#86): everyone who keeps access gets the changed activity. */
+export const activityUpdateNotifications = (change: ActivityAudienceChange | null): Notification[] => {
+    if (!change) {
+        return [];
+    }
+    const keptIds = everyoneIn(change.audience).filter((userId) => !change.gainedIds.includes(userId));
+    return audienceChangeNotifications(change, keptIds);
 };
 
 /**
@@ -85,7 +71,7 @@ export const activityMemberNotifications = (change: ActivityMemberChange | null)
  * from the activity's socket room. All sockets of a gained writer join the stream room, also those not in the room:
  * socket.io cannot address the intersection, and `JOIN_ROOM` sets the stream room anew.
  */
-export const updateActivitySockets = (change: ActivityMemberChange | null) => {
+export const updateActivitySockets = (change: ActivityAudienceChange | null) => {
     if (!change) {
         return;
     }
@@ -102,6 +88,35 @@ export const closeActivity = (id: string) => {
 
 const everyoneIn = (audience: ActivityAudience): string[] => {
     return [...audience.managers.keys(), ...audience.members.keys()];
+};
+
+const audienceChangeNotifications = (
+    change: ActivityAudienceChange,
+    changedIds: string[]
+): Notification[] => {
+    const { activity, audience } = change;
+    return withUsers([
+        ...recordsTo(IoEvent.NEW_RECORD, activity, audience, change.gainedIds),
+        ...recordsTo(IoEvent.CHANGED_RECORD, activity, audience, changedIds),
+        {
+            event: IoEvent.DELETED_RECORD,
+            message: { type: RecordType.Activity, id: activity.id },
+            to: change.lostIds
+        }
+    ]);
+};
+
+/** The records for these users: with `canManage` and the own access of each one */
+const recordsTo = (
+    event: IoEvent.NEW_RECORD | IoEvent.CHANGED_RECORD,
+    activity: Activity,
+    audience: ActivityAudience,
+    userIds: string[]
+): Notification[] => {
+    return [
+        ...recordsByAccess(event, activity, true, only(audience.managers, userIds)),
+        ...recordsByAccess(event, activity, false, only(audience.members, userIds))
+    ];
 };
 
 const only = (accesses: Map<string, Access>, userIds: string[]): Map<string, Access> => {

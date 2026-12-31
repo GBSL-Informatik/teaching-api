@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import {
-    activityMemberNotifications,
+    activityAccessNotifications,
     activityRootNotifications,
     updateActivitySockets
 } from '../helpers/activityEvents.js';
@@ -94,13 +94,13 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const { model, activityMembers } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
-    updateActivitySockets(activityMembers);
+    const { model, activityChange } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
+    updateActivitySockets(activityChange);
 
-    if (activityMembers) {
+    if (activityChange) {
         res.notifications = [
-            ...activityRootNotifications(model, activityMembers.audience),
-            ...activityMemberNotifications(activityMembers)
+            ...activityRootNotifications(model, activityChange.audience),
+            ...activityAccessNotifications(activityChange)
         ];
         return res.status(204).send();
     }

@@ -11,12 +11,13 @@ import { createDataExtractor } from '../helpers/dataExtractor.js';
 import prisma from '../prisma.js';
 import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import DocumentRoot, {
+    AccessChange,
     ActivityAudience,
     ApiDocumentRoot,
     ApiDocumentRootWithoutDocuments,
     prepareDocumentRoot
 } from './DocumentRoot.js';
-import { hasElevatedAccess, Role } from './User.js';
+import { hasElevatedAccess } from './User.js';
 
 export interface ApiActivity {
     id: string;
@@ -59,7 +60,7 @@ const SHARED_ACCESSES = new Set<Access>([
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const getData = createDataExtractor<UpdateConfig>(['name'], ['ownerId']);
+const getData = createDataExtractor<UpdateConfig>(['name', 'ownerId']);
 
 const withOwnPermissions = (userId: string) =>
     ({
@@ -252,13 +253,16 @@ function Activity(db: PrismaClient['activity']) {
             };
         },
 
-        /** Managers rename an activity. Admins also change the owner, who gets write access like a creator. */
-        async updateModel(actor: User, id: string, data: UpdateConfig): Promise<ApiActivity> {
+        /**
+         * Managers rename an activity and transfer it to a teacher or an admin, who gets write access like a creator.
+         * The previous owner keeps their permission, as a member (#86).
+         */
+        async updateModel(actor: User, id: string, data: UpdateConfig): Promise<AccessChange<ApiActivity>> {
             const record = await this._findOrThrow(actor, id);
             if (!canManageActivity(actor, record)) {
                 throw new HTTP403Error('Not authorized');
             }
-            const update = getData(data, true, actor.role === Role.ADMIN);
+            const update = getData(data, true);
             if (update.name !== undefined && !update.name.trim()) {
                 throw new HTTP400Error('The name must not be empty');
             }
@@ -266,17 +270,19 @@ function Activity(db: PrismaClient['activity']) {
                 await this._ensureCanOwn(update.ownerId);
             }
 
-            const activity = await prisma.$transaction(async (tx) => {
-                if (update.ownerId && update.ownerId !== record.ownerId) {
-                    await this._grantWriteAccess(tx, id, update.ownerId);
-                }
-                return tx.activity.update({
-                    where: { id: id },
-                    data: { name: update.name?.trim(), ownerId: update.ownerId },
-                    include: withOwnPermissions(actor.id)
+            return DocumentRoot.changeAccess(actor, id, async () => {
+                const activity = await prisma.$transaction(async (tx) => {
+                    if (update.ownerId && update.ownerId !== record.ownerId) {
+                        await this._grantWriteAccess(tx, id, update.ownerId);
+                    }
+                    return tx.activity.update({
+                        where: { id: id },
+                        data: { name: update.name?.trim(), ownerId: update.ownerId },
+                        include: withOwnPermissions(actor.id)
+                    });
                 });
+                return prepareFor(actor, activity);
             });
-            return prepareFor(actor, activity);
         },
 
         /** Deletes the document root, and with it the activity, its permissions and all documents (R3). */
