@@ -1,9 +1,5 @@
 import { RequestHandler } from 'express';
-import {
-    activityAccessNotifications,
-    activityRootNotifications,
-    updateActivitySockets
-} from '../helpers/activityEvents.js';
+import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
 import readerRooms from '../helpers/readerRooms.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
@@ -98,10 +94,7 @@ export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (
     updateActivitySockets(activityChange);
 
     if (activityChange) {
-        res.notifications = [
-            ...activityRootNotifications(model, activityChange.audience),
-            ...activityAccessNotifications(activityChange)
-        ];
+        res.notifications = activityAccessNotifications(activityChange);
         return res.status(204).send();
     }
 

@@ -59,6 +59,8 @@ export interface ActivityAudience {
 export interface ActivityAudienceChange {
     /** the activity after the change */
     activity: Activity;
+    /** its document root after the change, with all permissions */
+    documentRoot: ApiDocumentRootWithoutDocuments;
     /** the audience after the change */
     audience: ActivityAudience;
     gainedIds: string[];
@@ -177,7 +179,7 @@ const compareAccesses = (
     activity: Activity,
     before: ActivityAccesses,
     after: ActivityAccesses
-): ActivityAudienceChange => {
+): Omit<ActivityAudienceChange, 'documentRoot'> => {
     const everyoneBefore = [...before.audience.managers.keys(), ...before.audience.members.keys()];
     const everyoneAfter = [...after.audience.managers.keys(), ...after.audience.members.keys()];
     return {
@@ -364,8 +366,18 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             // the write may change the owner, and with it the managers
             const changed = await prisma.activity.findUniqueOrThrow({ where: { id: id } });
             const after = await this._findActivityAccesses(changed);
+            const documentRoot = await db.findUniqueOrThrow({
+                where: { id: id },
+                include: { rootGroupPermissions: true, rootUserPermissions: true }
+            });
 
-            return { model: model, activityChange: compareAccesses(changed, before, after) };
+            return {
+                model: model,
+                activityChange: {
+                    ...compareAccesses(changed, before, after),
+                    documentRoot: prepareDocumentRoot(documentRoot)
+                }
+            };
         },
         async findActivityAudience(activity: Activity): Promise<ActivityAudience> {
             return (await this._findActivityAccesses(activity)).audience;

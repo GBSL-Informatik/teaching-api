@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { User } from '../../../prisma/generated/client.js';
 import { Access } from '../../../prisma/generated/enums.js';
+import { type ApiDocumentRootWithoutDocuments } from '../../models/DocumentRoot.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
@@ -115,14 +116,26 @@ const accessesOf = ({ withNone }: { withNone: boolean }) => ({
 
 /** The accesses of the permissions in the changed root that reached this user */
 const changedRootFor = (userId: string) => {
+    const root = rootSentTo(userId);
+    return root && accessesOfRoot(root);
+};
+
+/** The changed root that reached this user */
+const rootSentTo = (userId: string) => {
     const notification = vi
         .mocked(notify)
         .mock.calls.map(([n]) => n)
-        .find((n) => n.event === IoEvent.CHANGED_RECORD && [n.to].flat().includes(userId));
+        .find(
+            (n) =>
+                n.event === IoEvent.CHANGED_RECORD &&
+                'type' in n.message &&
+                n.message.type === RecordType.DocumentRoot &&
+                [n.to].flat().includes(userId)
+        );
     if (!notification || !('record' in notification.message)) {
         return undefined;
     }
-    return accessesOfRoot(notification.message.record as RootPermissions);
+    return notification.message.record as ApiDocumentRootWithoutDocuments;
 };
 
 const joinAs = async (user: User, activityId: string) => {
@@ -376,6 +389,13 @@ describe('PUT /activities/:id', () => {
             where: { documentRootId: activityId, userId: { in: [newOwner.id, people.owner.id] } }
         });
         expect(permissions.map((p) => p.access)).toEqual([Access.RW_User, Access.RW_User]);
+        // the transfer replaces the new owner's permission: managers get it with its new id
+        const newOwnerPermission = permissions.find((p) => p.userId === newOwner.id);
+        expect(rootSentTo(people.admin.id)?.userPermissions).toContainEqual({
+            id: newOwnerPermission?.id,
+            userId: newOwner.id,
+            access: Access.RW_User
+        });
 
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
             { to: [newOwner.id], canManage: true, access: Access.RW_DocumentRoot }
@@ -538,6 +558,11 @@ describe('Gaining and losing access', () => {
             { to: [student.id], canManage: false, access: Access.RO_DocumentRoot }
         ]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
+        // members see who else has access without reloading
+        expect(changedRootFor(people.rwMember.id)).toEqual({
+            user: [Access.RO_User, Access.RW_User, Access.RW_User],
+            group: [Access.RO_StudentGroup]
+        });
     });
 
     it('deletes the activity for a person who loses access by a user permission, and removes them from its socket room', async () => {

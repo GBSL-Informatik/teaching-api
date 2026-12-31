@@ -48,7 +48,7 @@ export const activityRootNotifications = (
 
 /**
  * Gaining access to an activity counts as a new activity for that person, losing it as a deleted one.
- * Who keeps access with another own access gets the changed activity.
+ * Who keeps access with another own access gets the changed activity. Everyone with access gets the changed root.
  */
 export const activityAccessNotifications = (change: ActivityAudienceChange | null): Notification[] => {
     if (!change) {
@@ -57,7 +57,10 @@ export const activityAccessNotifications = (change: ActivityAudienceChange | nul
     return audienceChangeNotifications(change, change.changedIds);
 };
 
-/** A renamed or transferred activity: everyone who keeps access gets the changed activity. */
+/**
+ * A renamed or transferred activity: everyone who keeps access gets the changed activity, and the changed root,
+ * since a transfer replaces the new owner's permission.
+ */
 export const activityUpdateNotifications = (change: ActivityAudienceChange | null): Notification[] => {
     if (!change) {
         return [];
@@ -102,7 +105,8 @@ const audienceChangeNotifications = (
             event: IoEvent.DELETED_RECORD,
             message: { type: RecordType.Activity, id: activity.id },
             to: change.lostIds
-        }
+        },
+        ...activityRootNotifications(change.documentRoot, audience)
     ];
 };
 
