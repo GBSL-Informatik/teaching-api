@@ -26,11 +26,11 @@ export const activityRecordNotifications = (
 
 export const activityDeletedNotifications = (id: string, audience: ActivityAudience): Notification[] => {
     const to = everyoneIn(audience);
-    return withUsers([
+    return [
         { event: IoEvent.DELETED_RECORD, message: { type: RecordType.Activity, id: id }, to: to },
         // open pages of the activity notice that its content is gone
         { event: IoEvent.DELETED_RECORD, message: { type: RecordType.DocumentRoot, id: id }, to: to }
-    ]);
+    ];
 };
 
 /** The changed root of an activity: with all permissions for its managers, without those with access None for members */
@@ -95,7 +95,7 @@ const audienceChangeNotifications = (
     changedIds: string[]
 ): Notification[] => {
     const { activity, audience } = change;
-    return withUsers([
+    return [
         ...recordsTo(IoEvent.NEW_RECORD, activity, audience, change.gainedIds),
         ...recordsTo(IoEvent.CHANGED_RECORD, activity, audience, changedIds),
         {
@@ -103,7 +103,7 @@ const audienceChangeNotifications = (
             message: { type: RecordType.Activity, id: activity.id },
             to: change.lostIds
         }
-    ]);
+    ];
 };
 
 /** The records for these users: with `canManage` and the own access of each one */
@@ -147,13 +147,8 @@ const toManagersAndMembers = (
     forMembers: NewRecord<RecordType>,
     audience: ActivityAudience
 ): Notification[] => {
-    return withUsers([
+    return [
         { event: event, message: forManagers, to: [...audience.managers.keys()] },
         { event: event, message: forMembers, to: [...audience.members.keys()] }
-    ]);
-};
-
-/** Leaves out notifications for nobody, e.g. when no one lost access */
-const withUsers = (notifications: Notification[]): Notification[] => {
-    return notifications.filter((notification) => notification.to.length > 0);
+    ];
 };

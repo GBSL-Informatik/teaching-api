@@ -79,11 +79,15 @@ const createScene = async (sharedAccess: Access = Access.RO_DocumentRoot) => {
     return { people, activityId, klass, otherClass };
 };
 
-/** The receivers, and for activities `canManage` and `access`, of each notification of this event and record type */
+/**
+ * The receivers, and for activities `canManage` and `access`, of each notification of this event and record type.
+ * Without the notifications for nobody, which `notify` skips.
+ */
 const eventsOf = (event: IoEvent, type: RecordType = RecordType.Activity) => {
     return vi
         .mocked(notify)
         .mock.calls.map(([notification]) => notification)
+        .filter((n) => n.to.length > 0)
         .filter((n) => n.event === event && 'type' in n.message && n.message.type === type)
         .map((n) => {
             const record = 'record' in n.message ? n.message.record : undefined;
