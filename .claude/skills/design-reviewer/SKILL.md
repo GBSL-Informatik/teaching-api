@@ -40,7 +40,7 @@ Compare the change against this table, not against memory. A concern listed here
 | Schema changes | `schema.prisma` + `prisma migrate dev`; views in `view-migrations/views/` + `yarn db:migrate-view`; manual deployment steps in `CHANGELOG.md` | `prisma/` | — |
 | Configuration | `process.env`, documented in the README table and `.example.env` | `src/`, `README.md`, `.example.env` | — |
 | Logging and error tracking | `Logger` (winston), request logging through morgan; Sentry in production | `src/utils/logger.ts`, `src/middleware/morgan.middleware.ts`, `src/instrumentation.ts` | `console.log` of Prisma queries in `src/prisma.ts` (pre-existing, migrate when touched) |
-| Tests | integration tests with supertest through `agentAs`, against a dedicated test database reset after each test | `src/tests/integration/` | socket event handlers are called directly with `createFakeSocket` (`helpers.ts`), since socket.io is not started in tests |
+| Tests | integration tests with supertest through `agentAs`, against a dedicated test database reset after each test | `src/tests/integration/` | socket event handlers are called directly with `createFakeSocket` (`helpers.ts`), since socket.io is not started in tests; the functions of `socketIoServer.ts` are tested against a fake socket.io `Server` (`socketIoServer.test.ts`) |
 
 ## What to check
 
