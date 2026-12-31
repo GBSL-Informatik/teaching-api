@@ -5,6 +5,7 @@ import { Access } from '../../../prisma/generated/enums.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
+import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
 import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, RecordType } from '../../routes/socketEventTypes.js';
 import { joinRoom, leaveRoom, notify } from '../../socketIoServer.js';
@@ -781,6 +782,23 @@ describe('JOIN_ROOM for activities', () => {
         fake.socket.leave(streamRoomOf(activityId));
         fake.streamUpdate(activityId);
 
+        expect(fake.emit).not.toHaveBeenCalled();
+    });
+});
+
+describe('LEAVE_ROOM for activities', () => {
+    it('lets a student member leave the room and stop streaming', async () => {
+        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
+        const { fake } = await joinAs(people.rwMember, activityId);
+        fake.emit.mockClear();
+
+        const left = await new Promise<boolean>((resolve) =>
+            onLeaveRoom(people.rwMember, fake.socket)(activityId, resolve)
+        );
+        fake.streamUpdate(activityId);
+
+        expect(left).toBe(true);
+        expect(fake.socket.rooms.has(activityId)).toBe(false);
         expect(fake.emit).not.toHaveBeenCalled();
     });
 });
