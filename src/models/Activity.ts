@@ -27,7 +27,7 @@ export interface ApiActivity {
     ownerId: string | null;
     /** for the user who receives the record */
     canManage: boolean;
-    /** own access to the activity's root of the user who receives the record, as access of a document root (#85) */
+    /** own access to the activity's root of the user who receives the record, as access of a document root */
     access: Access;
     createdAt: Date;
     updatedAt: Date;
@@ -98,7 +98,7 @@ const prepareFor = (actor: User, activity: ActivityWithOwnPermissions): ApiActiv
     );
 };
 
-/** Members see who else has access to an activity, but not who is excluded with access None (D5). */
+/** Members see who else has access to an activity, but not who is excluded with access None. */
 export const withoutNonePermissions = (
     documentRoot: ApiDocumentRootWithoutDocuments
 ): ApiDocumentRootWithoutDocuments => {
@@ -149,7 +149,7 @@ function Activity(db: PrismaClient['activity']) {
                 .map((activity) => prepareFor(actor, activity));
         },
 
-        /** The permissions of the activities of a list the actor finds, as `findPermissions` answers them (#85) */
+        /** The permissions of the activities of a list the actor finds, as `findPermissions` answers them */
         async allPermissions(actor: User, listId: string): Promise<ApiDocumentRootWithoutDocuments[]> {
             const activities = await db.findMany({
                 where: { listId: listId },
@@ -208,7 +208,7 @@ function Activity(db: PrismaClient['activity']) {
             return DocumentRoot.findActivityAudience(activity);
         },
 
-        /** Only the owner has access to a new activity: groups are added explicitly (D4). */
+        /** Only the owner has access to a new activity: groups are added explicitly. */
         async createModel(
             actor: User,
             config: CreateConfig
@@ -218,7 +218,7 @@ function Activity(db: PrismaClient['activity']) {
             }
             validateCreateConfig(config);
 
-            // a nested create runs in one transaction: root, owner permission and activity or nothing (R1)
+            // a nested create runs in one transaction: root, owner permission and activity or nothing
             const activity = await db
                 .create({
                     data: {
@@ -255,7 +255,7 @@ function Activity(db: PrismaClient['activity']) {
 
         /**
          * Managers rename an activity and transfer it to a teacher or an admin, who gets write access like a creator.
-         * The previous owner keeps their permission, as a member (#86).
+         * The previous owner keeps their permission, as a member.
          */
         async updateModel(actor: User, id: string, data: UpdateConfig): Promise<AccessChange<ApiActivity>> {
             const record = await this._findOrThrow(actor, id);
@@ -285,7 +285,7 @@ function Activity(db: PrismaClient['activity']) {
             });
         },
 
-        /** Deletes the document root, and with it the activity, its permissions and all documents (R3). */
+        /** Deletes the document root, and with it the activity, its permissions and all documents. */
         async deleteModel(actor: User, id: string): Promise<ApiActivity> {
             const activity = await this._findOrThrow(actor, id);
             if (!canManageActivity(actor, activity)) {
@@ -303,7 +303,7 @@ function Activity(db: PrismaClient['activity']) {
             return activity;
         },
 
-        /** `null` also for an id that is not a UUID, which Prisma rejects for a UUID column (#85) */
+        /** `null` also for an id that is not a UUID, which Prisma rejects for a UUID column */
         async _findWithOwnPermissions(actor: User, id: string): Promise<ActivityWithOwnPermissions | null> {
             if (!UUID.test(id)) {
                 return null;

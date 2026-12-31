@@ -209,7 +209,7 @@ describe('POST /activities', () => {
         expect(await prisma.activity.count()).toBe(0);
     });
 
-    // the root exists, so its creation fails: neither an activity nor a permission of the teacher may remain (R1)
+    // the root exists, so its creation fails: neither an activity nor a permission of the teacher may remain
     it('fails completely for the id of an existing document root', async () => {
         const teacher = await createTestUser(Role.TEACHER);
         const existing = await prisma.documentRoot.create({
@@ -803,7 +803,7 @@ describe('LEAVE_ROOM for activities', () => {
     });
 });
 
-describe('Deleting documents of others (D6)', () => {
+describe('Deleting documents of others', () => {
     it.each([
         { who: 'owner' as Who, sharedAccess: Access.None_DocumentRoot, status: 204 },
         { who: 'admin' as Who, sharedAccess: Access.None_DocumentRoot, status: 204 },

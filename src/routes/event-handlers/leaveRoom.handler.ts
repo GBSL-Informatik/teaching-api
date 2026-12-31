@@ -29,7 +29,7 @@ const canLeaveRoom = async (user: User, roomId: string): Promise<boolean> => {
     if (hasElevatedAccess(user.role)) {
         return true;
     }
-    // members of an activity joined its room themselves, see #80
+    // members of an activity joined its room themselves
     if (await Activity.findAccess(user, roomId)) {
         return true;
     }

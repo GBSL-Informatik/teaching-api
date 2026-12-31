@@ -27,7 +27,7 @@ const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoC
             return callback(false);
         }
         socket.join(roomId);
-        // also without write access: the stream starts once the socket joins the stream room, see #80
+        // also without write access: the stream starts once the socket joins the stream room
         startDynamicRoomStream(socket, roomId, access.canStream);
         callback(true);
     };
@@ -36,7 +36,7 @@ const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoC
  * One rule per kind of room, see https://github.com/GBSL-Informatik/teaching-api/issues/72
  */
 const getRoomAccess = async (user: DbUser, roomId: string): Promise<RoomAccess> => {
-    // activities of #80: the same rule for every role, so members stream too
+    // activities: the same rule for every role, so members stream too
     const activity = await Activity.findAccess(user, roomId);
     if (activity) {
         if (activity.canManage) {

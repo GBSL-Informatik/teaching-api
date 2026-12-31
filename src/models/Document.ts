@@ -57,7 +57,7 @@ export const prepareDocument = (actorId: string, document: AccessCheckableDocume
         return null;
     }
     const permission = extractPermission(actorId, document);
-    // not even author and timestamps of others' documents without access, see #77
+    // not even author and timestamps of others' documents without access
     if (document.authorId !== actorId && NoneAccess.has(permission)) {
         return null;
     }
@@ -375,7 +375,7 @@ function Document(db: PrismaClient['document']) {
 
         /**
          * The author with RW access deletes a document. In an activity, whoever may write documents
-         * of others may also delete them (#80, D6).
+         * of others may also delete them.
          */
         async _ensureCanDelete(actor: User, id: string, inActivity: boolean) {
             const record = await this.findModel(actor, id);

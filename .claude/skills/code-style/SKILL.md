@@ -61,7 +61,8 @@ export const create: RequestHandler<
 
 - Don't comment code that is self-explanatory: when the names, the signature or the code already say it, add no comment.
 - Comment the code that is weird, unexpected or surprising (a workaround, a non-obvious constraint, an order that matters): that's where readers need one.
-- Keep comments short, one line when possible. Point to the details instead of writing them out: link the issue, PR, documentation or upstream bug that explains them.
+- Keep comments short, one line when possible. Point to the details instead of writing them out: link the documentation or upstream bug that explains them.
+- Keep references to issues, pull requests and requirement or decision ids (`see #80`, `(R4)`, `(D5)`) out of the code, test names included: say what the code does and why. They belong in commit messages, pull requests and the docs.
 
 ```ts
 // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving

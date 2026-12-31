@@ -38,7 +38,7 @@ type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
 
 /**
  * Sockets in this socket room may stream to the room `roomId`. Adding or removing them starts or stops
- * their stream while they keep receiving, e.g. when a member's write access changes (#80).
+ * their stream while they keep receiving, e.g. when a member's write access changes.
  */
 const STREAM_ROOM_SUFFIX = ':stream';
 export const streamRoomOf = (roomId: string) => `${roomId}${STREAM_ROOM_SUFFIX}`;

@@ -43,7 +43,7 @@ type Permissions = {
 export type ApiDocumentRootWithoutDocuments = Omit<ApiDocumentRoot, 'documents'>;
 
 /**
- * Who receives the records of an activity, with their own access to its root as access of a document root (#80, #85).
+ * Who receives the records of an activity, with their own access to its root as access of a document root.
  * Members are the people with own access other than None, apart from its managers.
  */
 export interface ActivityAudience {
@@ -53,7 +53,7 @@ export interface ActivityAudience {
 }
 
 /**
- * How the audience of an activity changed by a change of its document root's access (#80) or of its owner (#86):
+ * How the audience of an activity changed by a change of its document root's access or of its owner:
  * who gained or lost access, and who keeps it with another own access.
  */
 export interface ActivityAudienceChange {
@@ -63,7 +63,7 @@ export interface ActivityAudienceChange {
     audience: ActivityAudience;
     gainedIds: string[];
     lostIds: string[];
-    /** who kept access, with another own access, e.g. from RO to RW (#85) */
+    /** who kept access, with another own access, e.g. from RO to RW */
     changedIds: string[];
     /** who may now stream to the activity: managers, and members with write access to documents of others */
     gainedWriterIds: string[];
@@ -209,7 +209,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             if (!documentRoot) {
                 /**
                  * The view returns no row when the user has no documents they may see in the requested document root,
-                 * e.g. only documents of others with own access None (#79). In this case, we have to load the document root directly.
+                 * e.g. only documents of others with own access None. In this case, we have to load the document root directly.
                  */
                 const docRoot = await db.findUnique({
                     where: { id: id },
@@ -264,7 +264,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             );
             /**
              * The view returns no row for document roots without documents the user may see,
-             * e.g. only documents of others with own access None (#79). In this case, we have to load these documentRoots too.
+             * e.g. only documents of others with own access None. In this case, we have to load these documentRoots too.
              */
             if (missingDocumentRoots.length > 0 && !config.ignoreMissingRoots) {
                 const docRoots = await db.findMany({
@@ -348,7 +348,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
         },
         /**
          * Runs `write`, which changes the access to the document root. The access to the root of an activity
-         * is changed by its managers only, and the result tells who gained or lost access to the activity (#80).
+         * is changed by its managers only, and the result tells who gained or lost access to the activity.
          */
         async changeAccess<T>(actor: User, id: string, write: () => Promise<T>): Promise<AccessChange<T>> {
             const activity = await prisma.activity.findUnique({ where: { id: id } });
@@ -361,7 +361,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
 
             const before = await this._findActivityAccesses(activity);
             const model = await write();
-            // the write may change the owner, and with it the managers (#86)
+            // the write may change the owner, and with it the managers
             const changed = await prisma.activity.findUniqueOrThrow({ where: { id: id } });
             const after = await this._findActivityAccesses(changed);
 
@@ -392,7 +392,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             return ownAccess(documentRoot);
         },
         /**
-         * Who may receive documents of the given author in this document root, live through sockets (#77).
+         * Who may receive documents of the given author in this document root, live through sockets.
          * Without an author, only those who may read documents of others.
          */
         async findReaders(id: string, authorId?: string): Promise<Readers> {
@@ -443,7 +443,7 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                     activity: { select: { ownerId: true } }
                 }
             });
-            // members never receive the permissions of others, see #80
+            // members never receive the permissions of others
             const visible = permissions.filter((p) => !p.activity || canManageActivity(actor, p.activity));
             return visible.map((p) => ({
                 id: p.id,

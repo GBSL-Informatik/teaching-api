@@ -9,7 +9,7 @@ import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, type NewRecord, type Notification, RecordType } from '../routes/socketEventTypes.js';
 import { joinRoom, leaveRoom } from '../socketIoServer.js';
 
-// The socket notifications and socket room changes of activities (#80).
+// The socket notifications and socket room changes of activities.
 // Not in the Activity model: importing the socket server there would be circular.
 
 /**
@@ -28,7 +28,7 @@ export const activityDeletedNotifications = (id: string, audience: ActivityAudie
     const to = everyoneIn(audience);
     return withUsers([
         { event: IoEvent.DELETED_RECORD, message: { type: RecordType.Activity, id: id }, to: to },
-        // open pages of the activity notice that its content is gone (R4)
+        // open pages of the activity notice that its content is gone
         { event: IoEvent.DELETED_RECORD, message: { type: RecordType.DocumentRoot, id: id }, to: to }
     ]);
 };
@@ -47,8 +47,8 @@ export const activityRootNotifications = (
 };
 
 /**
- * Gaining access to an activity counts as a new activity for that person, losing it as a deleted one (R9, R10).
- * Who keeps access with another own access gets the changed activity (#85).
+ * Gaining access to an activity counts as a new activity for that person, losing it as a deleted one.
+ * Who keeps access with another own access gets the changed activity.
  */
 export const activityAccessNotifications = (change: ActivityAudienceChange | null): Notification[] => {
     if (!change) {
@@ -57,7 +57,7 @@ export const activityAccessNotifications = (change: ActivityAudienceChange | nul
     return audienceChangeNotifications(change, change.changedIds);
 };
 
-/** A renamed or transferred activity (#86): everyone who keeps access gets the changed activity. */
+/** A renamed or transferred activity: everyone who keeps access gets the changed activity. */
 export const activityUpdateNotifications = (change: ActivityAudienceChange | null): Notification[] => {
     if (!change) {
         return [];
@@ -123,7 +123,7 @@ const only = (accesses: Map<string, Access>, userIds: string[]): Map<string, Acc
     return new Map([...accesses].filter(([userId]) => userIds.includes(userId)));
 };
 
-/** One record per own access: a record tells the user who receives it their own access (#85) */
+/** One record per own access: a record tells the user who receives it their own access */
 const recordsByAccess = (
     event: IoEvent.NEW_RECORD | IoEvent.CHANGED_RECORD,
     activity: Activity,

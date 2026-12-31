@@ -14,7 +14,7 @@ type Permission = { on: 'user' | 'group'; access: Access } | null;
 
 const levelOf = (access: Access) => access.split('_')[0] as Level;
 
-/** The expected access to documents of others, by own access and `sharedAccess`, see #77 */
+/** The expected access to documents of others, by own access and `sharedAccess` */
 const ACCESS_TO_OTHERS: Record<Level, Record<Level, Level>> = {
     None: { None: 'None', RO: 'None', RW: 'None' },
     RO: { None: 'None', RO: 'RO', RW: 'RO' },
@@ -214,7 +214,7 @@ describe('Access to documents of others', () => {
     });
 });
 
-describe('Documents of others with own access None, see #79', () => {
+describe('Documents of others with own access None', () => {
     const NONE_PERMISSIONS: NonNullable<Permission>[] = [
         { on: 'user', access: Access.None_User },
         { on: 'group', access: Access.None_StudentGroup }

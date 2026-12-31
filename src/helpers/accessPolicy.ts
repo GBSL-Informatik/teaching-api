@@ -79,7 +79,7 @@ export const ownAccess = (documentRoot: {
     );
 };
 
-/** Managers of an activity: its owner and admins, see #80. */
+/** Managers of an activity: its owner and admins. */
 export const canManageActivity = (actor: User, activity: { ownerId: string | null }): boolean => {
     return actor.role === Role.ADMIN || activity.ownerId === actor.id;
 };
