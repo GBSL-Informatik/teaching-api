@@ -11,7 +11,7 @@ import User from './models/User.js';
 import prisma from './prisma.js';
 import { IoRoom } from './routes/socketEvents.js';
 import { IoEvent, RecordType } from './routes/socketEventTypes.js';
-import { getIo, notify } from './socketIoServer.js';
+import { notify } from './socketIoServer.js';
 import Logger from './utils/logger.js';
 import { CORS_ORIGIN_STRINGIFIED } from './utils/originConfig.js';
 
@@ -46,6 +46,13 @@ const getNameFromGithubProfile = (profile: GithubProfile) => {
 
 const HAS_PROVIDER_GH = !!process.env.BETTER_AUTH_GITHUB_ID && !!process.env.BETTER_AUTH_GITHUB_SECRET;
 const HAS_PROVIDER_MSFT = !!process.env.MSAL_CLIENT_ID && !!process.env.MSAL_CLIENT_SECRET;
+
+const changesRole = (ctx: { path: string; body?: { data?: object } }): boolean => {
+    if (ctx.path === '/admin/set-role') {
+        return true;
+    }
+    return ctx.path === '/admin/update-user' && !!ctx.body?.data && 'role' in ctx.body.data;
+};
 
 export const auth = betterAuth({
     // baseUrl: set over BETTER_AUTH_URL,
@@ -171,7 +178,13 @@ export const auth = betterAuth({
         }),
         after: createAuthMiddleware(async (ctx) => {
             const userId = ctx.body?.userId as string | undefined;
+            // after hooks also run for rejected requests
+            if (userId && changesRole(ctx) && !(ctx.context.returned instanceof APIError)) {
+                // the sockets of the user keep the role they connected with, a reload connects them again
+                notify({ event: IoEvent.ACTION, message: 'nav-reload', to: [userId] });
+            }
             switch (ctx.path) {
+                case '/admin/set-role':
                 case '/admin/update-user':
                 case '/admin/unban-user':
                 case '/admin/set-user-password':
@@ -203,7 +216,7 @@ export const auth = betterAuth({
                                     record: user
                                 }
                             });
-                            getIo().to(user.id).emit(IoEvent.ACTION, 'nav-reload');
+                            notify({ event: IoEvent.ACTION, message: 'nav-reload', to: [user.id] });
                         }
                     }
                 default:

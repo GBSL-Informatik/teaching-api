@@ -94,12 +94,17 @@ interface NotificationChangedDocument extends NotificationBase {
     event: IoEvent.CHANGED_DOCUMENT;
     message: ChangedDocument;
 }
+interface NotificationAction extends NotificationBase {
+    event: IoEvent.ACTION;
+    message: Action['action'];
+}
 
 export type Notification =
     | NotificationNewRecord
     | NotificationChangedRecord
     | NotificationDeletedRecord
-    | NotificationChangedDocument;
+    | NotificationChangedDocument
+    | NotificationAction;
 
 /**
  * client side initiated events
