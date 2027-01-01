@@ -105,7 +105,7 @@ const onAction: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientE
             });
     };
 
-const isListOfIds = (ids: unknown): ids is string[] => {
+export const isListOfIds = (ids: unknown): ids is string[] => {
     return Array.isArray(ids) && ids.every((id) => typeof id === 'string');
 };
 
