@@ -1,10 +1,7 @@
-import type { DefaultEventsMap, Namespace, Server, Socket } from 'socket.io';
 import { User } from '../../prisma/generated/client.js';
 import { LiveAccess } from '../helpers/accessPolicy.js';
-import { ClientToServerEvents, LiveLimits, LiveRole, ServerToClientEvents } from './socketEventTypes.js';
-
-type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
-type NamespaceType = Namespace<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
+import { LiveLimits, LiveRole } from './socketEventTypes.js';
+import type { IoNamespace, IoServer, IoSocket } from './socketTypes.js';
 
 /**
  * The live channel of an activity relays messages between its members and its screens, see ARCHITECTURE.md.
@@ -33,7 +30,7 @@ export const activityOfScreensRoom = (room: string): string | null => {
 };
 
 /** The ids of the sockets in a room. The in-memory adapter holds all sockets: the api runs as one instance. */
-export const socketIdsIn = (nsp: NamespaceType, room: string): string[] => {
+export const socketIdsIn = (nsp: IoNamespace, room: string): string[] => {
     return [...(nsp.adapter.rooms.get(room) ?? [])];
 };
 
@@ -58,27 +55,27 @@ interface SocketState {
     leaves: Map<string, number>;
 }
 
-const socketStates = new WeakMap<SocketType, SocketState>();
+const socketStates = new WeakMap<IoSocket, SocketState>();
 
 /** counts the access changes of all activities, so a join that was checking meanwhile checks again */
 let accessChanges = 0;
 
-const stateOf = (socket: SocketType): SocketState => {
+const stateOf = (socket: IoSocket): SocketState => {
     const state = socketStates.get(socket) ?? { participations: new Map(), leaves: new Map() };
     socketStates.set(socket, state);
     return state;
 };
 
-const leavesOf = (socket: SocketType, activityId: string, role: LiveRole): number => {
+const leavesOf = (socket: IoSocket, activityId: string, role: LiveRole): number => {
     return stateOf(socket).leaves.get(liveRoomOf(activityId, role)) ?? 0;
 };
 
-export const requestJoin = (socket: SocketType, activityId: string, role: LiveRole): JoinRequest => {
+export const requestJoin = (socket: IoSocket, activityId: string, role: LiveRole): JoinRequest => {
     return { leaves: leavesOf(socket, activityId, role), accessChanges: accessChanges };
 };
 
 /** A leave or a disconnect during the access check wins over the join */
-export const isCancelled = (socket: SocketType, activityId: string, role: LiveRole, request: JoinRequest) => {
+export const isCancelled = (socket: IoSocket, activityId: string, role: LiveRole, request: JoinRequest) => {
     // socket.io also ignores `join` after a disconnect, but does not document it
     return !socket.connected || leavesOf(socket, activityId, role) !== request.leaves;
 };
@@ -89,7 +86,7 @@ export const accessChangedSince = (request: JoinRequest): boolean => {
 
 /** Joining again keeps the limits and the rate of the socket, and sets who may send anew. */
 export const join = (
-    socket: SocketType,
+    socket: IoSocket,
     activityId: string,
     role: LiveRole,
     access: LiveAccess,
@@ -108,7 +105,7 @@ export const join = (
     return participation;
 };
 
-export const leave = (socket: SocketType, activityId: string, role: LiveRole) => {
+export const leave = (socket: IoSocket, activityId: string, role: LiveRole) => {
     const state = stateOf(socket);
     const room = liveRoomOf(activityId, role);
     state.leaves.set(room, (state.leaves.get(room) ?? 0) + 1);
@@ -119,11 +116,11 @@ export const leave = (socket: SocketType, activityId: string, role: LiveRole) =>
 };
 
 /** `undefined` if the socket never joined the activity */
-export const participationOf = (socket: SocketType, activityId: string): Participation | undefined => {
+export const participationOf = (socket: IoSocket, activityId: string): Participation | undefined => {
     return socketStates.get(socket)?.participations.get(activityId);
 };
 
-export const countScreens = (nsp: NamespaceType, activityId: string): number => {
+export const countScreens = (nsp: IoNamespace, activityId: string): number => {
     return nsp.adapter.rooms.get(liveRoomOf(activityId, 'screen'))?.size ?? 0;
 };
 
@@ -132,17 +129,13 @@ export const countScreens = (nsp: NamespaceType, activityId: string): number => 
  * members send who may now. Sockets do not gain a role they did not join. Screens close first, so the members
  * who keep their role, or lose it in the same change, still receive LIVE_SCREENS.
  */
-export const updateLiveRolesIn = (
-    io: Server<ClientToServerEvents, ServerToClientEvents>,
-    activityId: string,
-    accessOf: (user: User) => LiveAccess
-) => {
+export const updateLiveRolesIn = (io: IoServer, activityId: string, accessOf: (user: User) => LiveAccess) => {
     accessChanges += 1;
     const nsp = io.of('/');
     const accessIn = (role: LiveRole) => {
         return socketIdsIn(nsp, liveRoomOf(activityId, role)).flatMap((socketId) => {
             const socket = nsp.sockets.get(socketId);
-            return socket ? [{ socket, access: accessOf(socket.data.user as User) }] : [];
+            return socket ? [{ socket, access: accessOf(socket.data.user) }] : [];
         });
     };
 
@@ -158,7 +151,7 @@ export const updateLiveRolesIn = (
     });
 };
 
-const setSender = (socket: SocketType, activityId: string, isSender: boolean) => {
+const setSender = (socket: IoSocket, activityId: string, isSender: boolean) => {
     if (isSender) {
         socket.join(senderRoomOf(activityId));
     } else {

@@ -1,4 +1,3 @@
-import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User as DbUser } from '../../../prisma/generated/client.js';
 import { NoneAccess, RWAccess } from '../../helpers/accessPolicy.js';
 import Activity from '../../models/Activity.js';
@@ -7,9 +6,9 @@ import StudentGroup from '../../models/StudentGroup.js';
 import User, { Role } from '../../models/User.js';
 import Logger from '../../utils/logger.js';
 import { isLiveRoom } from '../liveChannel.js';
-import { ClientToServerEvents, IoClientEvent, ServerToClientEvents } from '../socketEventTypes.js';
+import { ClientToServerEvents, IoClientEvent } from '../socketEventTypes.js';
+import type { IoSocket } from '../socketTypes.js';
 import { startDynamicRoomStream } from './streamUpdate.handler.js';
-type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
 
 interface RoomAccess {
     canJoin: boolean;
@@ -18,7 +17,7 @@ interface RoomAccess {
 
 const NO_ACCESS: RoomAccess = { canJoin: false, canStream: false };
 
-const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
+const onJoinRoom: (user: DbUser, socket: IoSocket) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
     (user, socket) => async (roomId: string, callback: (joined: boolean) => void) => {
         if (typeof callback !== 'function') {
             return;

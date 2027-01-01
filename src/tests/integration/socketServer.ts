@@ -15,6 +15,7 @@ import {
     LiveScreens,
     ServerToClientEvents
 } from '../../routes/socketEventTypes.js';
+import type { IoServer } from '../../routes/socketTypes.js';
 import { updateLiveRoles } from '../../socketIoServer.js';
 
 const ACK_TIMEOUT_MS = 5_000;
@@ -25,7 +26,7 @@ const ACK_TIMEOUT_MS = 5_000;
  */
 export const startSocketServer = async () => {
     const httpServer = http.createServer();
-    const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer);
+    const io: IoServer = new Server(httpServer);
     EventRouter(io);
     // ./setup.ts mocks the socket server of the api: access changes of REST requests reach this one
     vi.mocked(updateLiveRoles).mockImplementation((activityId, accessOf) =>

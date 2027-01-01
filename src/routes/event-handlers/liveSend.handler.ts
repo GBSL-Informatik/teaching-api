@@ -1,4 +1,3 @@
-import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User } from '../../../prisma/generated/client.js';
 import Logger from '../../utils/logger.js';
 import { liveRoomOf, participationOf, senderRoomOf, socketIdsIn } from '../liveChannel.js';
@@ -8,11 +7,9 @@ import {
     IoEvent,
     LiveMessage,
     LivePublication,
-    LiveSendResult,
-    ServerToClientEvents
+    LiveSendResult
 } from '../socketEventTypes.js';
-
-type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
+import type { IoSocket } from '../socketTypes.js';
 
 const REJECTED: LiveSendResult = { ok: false, receivers: 0 };
 
@@ -20,7 +17,7 @@ const REJECTED: LiveSendResult = { ok: false, receivers: 0 };
  * Synchronous on purpose: awaiting before the relay could change the order of the messages.
  * Never logs the payload.
  */
-const onLiveSend: (user: User, socket: SocketType) => ClientToServerEvents[IoClientEvent.LIVE_SEND] =
+const onLiveSend: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.LIVE_SEND] =
     (user, socket) => (publication, callback) => {
         if (typeof callback !== 'function') {
             return;
@@ -45,7 +42,7 @@ const onLiveSend: (user: User, socket: SocketType) => ClientToServerEvents[IoCli
     };
 
 /** Members with write access send to the screens, screens to the members */
-const maySend = (socket: SocketType, { activityId, to }: LivePublication): boolean => {
+const maySend = (socket: IoSocket, { activityId, to }: LivePublication): boolean => {
     if (to === 'screens') {
         return socket.rooms.has(senderRoomOf(activityId));
     }
@@ -55,7 +52,7 @@ const maySend = (socket: SocketType, { activityId, to }: LivePublication): boole
 /** returns the number of sockets the message was sent to, never to the sending one */
 const relay = (
     sender: User,
-    socket: SocketType,
+    socket: IoSocket,
     { activityId, to, userIds, data }: LivePublication
 ): number => {
     const room = liveRoomOf(activityId, to === 'screens' ? 'screen' : 'member');

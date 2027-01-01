@@ -1,4 +1,3 @@
-import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User } from '../../../prisma/generated/client.js';
 import Activity from '../../models/Activity.js';
 import Logger from '../../utils/logger.js';
@@ -7,18 +6,16 @@ import {
     ClientToServerEvents,
     IoClientEvent,
     LiveJoinResult,
-    LiveParticipation,
-    ServerToClientEvents
+    LiveParticipation
 } from '../socketEventTypes.js';
-
-type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
+import type { IoSocket } from '../socketTypes.js';
 
 const NOT_JOINED: LiveJoinResult = { ok: false };
 
 /** a change of access during each check is unlikely, so this is only a guard against checking forever */
 const MAX_ACCESS_CHECKS = 3;
 
-const onLiveJoin: (user: User, socket: SocketType) => ClientToServerEvents[IoClientEvent.LIVE_JOIN] =
+const onLiveJoin: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.LIVE_JOIN] =
     (user, socket) => async (participation, callback) => {
         if (typeof callback !== 'function') {
             return;
@@ -36,7 +33,7 @@ const onLiveJoin: (user: User, socket: SocketType) => ClientToServerEvents[IoCli
 /** Checks again if the access changed during the check: the socket must not join with an access it lost. */
 const joinIfAllowed = async (
     user: User,
-    socket: SocketType,
+    socket: IoSocket,
     { activityId, as }: LiveParticipation
 ): Promise<LiveJoinResult> => {
     for (let check = 0; check < MAX_ACCESS_CHECKS; check++) {
