@@ -10,6 +10,7 @@ import {
     LiveSendResult
 } from '../socketEventTypes.js';
 import type { IoSocket } from '../socketTypes.js';
+import { isListOfIds } from './action.handler.js';
 
 const REJECTED: LiveSendResult = { ok: false, receivers: 0 };
 
@@ -72,10 +73,6 @@ const relay = (
     const message: LiveMessage = { activityId: activityId, to: to, userId: sender.id, data: data };
     socket.nsp.to(receiverIds).emit(IoEvent.LIVE_MESSAGE, message);
     return receiverIds.length;
-};
-
-const isListOfIds = (ids: unknown): ids is string[] => {
-    return Array.isArray(ids) && ids.every((id) => typeof id === 'string');
 };
 
 const isValidPublication = (
