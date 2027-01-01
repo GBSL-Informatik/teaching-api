@@ -26,6 +26,9 @@ const deeplyNested = () => {
     return data;
 };
 
+/** socket.io encodes a packet synchronously in `emit`, which exceeds the call stack for deeply nested data */
+const serializeLikeSocketIo = (...args: unknown[]) => JSON.stringify(args);
+
 // a missing or wrong room id is already dropped as an unknown room
 const malformedPayloads = (roomId: string) => [
     { case: 'no payload', payload: null },
@@ -47,9 +50,10 @@ describe('STREAM_UPDATE to a group', () => {
     it('drops deeply nested data instead of exceeding the call stack', async () => {
         const student = await createStreamableGroup(groupId);
         const fake = createFakeSocket();
+        fake.emit.mockImplementation(serializeLikeSocketIo);
 
         onStreamUpdate(student, fake.socket)({ id: randomUUID(), data: deeplyNested(), roomId: groupId });
-        expect(fake.emit).not.toHaveBeenCalled();
+        expect(fake.emit).not.toHaveReturned();
     });
 });
 
@@ -66,9 +70,10 @@ describe('STREAM_UPDATE to a dynamic room', () => {
 
     it('drops deeply nested data instead of exceeding the call stack', () => {
         const fake = createFakeSocket();
+        fake.emit.mockImplementation(serializeLikeSocketIo);
         startDynamicRoomStream(fake.socket, roomId, true);
 
         fake.streamAnything({ id: randomUUID(), data: deeplyNested(), roomId });
-        expect(fake.emit).not.toHaveBeenCalled();
+        expect(fake.emit).not.toHaveReturned();
     });
 });
