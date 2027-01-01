@@ -90,7 +90,7 @@ Review with [`design-reviewer`](.claude/skills/design-reviewer/SKILL.md) before 
 
 ## Testing Guidelines
 
-Write integration tests for endpoints in `src/tests/integration/`, named `<resource>.test.ts`. Use the helpers in `src/tests/integration/helpers.ts`: `agentAs(userId)` to send requests as a user, `createFakeSocket()` to call socket event handlers directly, and `createTestUser` / `createTestStudentGroup` to set up data. The database is reset and spies are restored after each test, and socket notifications are mocked.
+Write integration tests for endpoints in `src/tests/integration/`, named `<resource>.test.ts`. Use the helpers in `src/tests/integration/helpers.ts`: `agentAs(userId)` to send requests as a user, `createFakeSocket()` to call socket event handlers directly, `startSocketServer()` from `socketServer.ts` to test with real socket connections, and `createTestUser` / `createTestStudentGroup` to set up data. The database is reset and spies are restored after each test, and socket notifications are mocked.
 
 Test permission boundaries (student, teacher, admin, users without access), edge cases and error responses rather than every happy path. Add a regression test with every bug fix. Use descriptive `describe` and `it` blocks. No coverage threshold is configured. Write the tests as described in the Tests section of the [`code-style` skill](.claude/skills/code-style/SKILL.md), and check that each one fails when the guard it tests is broken. Before reporting, clean up the new tests as described in its "Clean up before reporting" subsection: keep only those that protect something the existing tests do not.
 

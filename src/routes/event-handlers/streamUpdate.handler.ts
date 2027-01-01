@@ -1,4 +1,3 @@
-import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User } from '../../../prisma/generated/client.js';
 import { StreamableGroupUserCacheStore } from '../../models/StudentGroup.js';
 import Logger from '../../utils/logger.js';
@@ -7,21 +6,21 @@ import {
     ClientToServerEvents,
     IoClientEvent,
     IoEvent,
-    ServerToClientEvents,
     StreamedDynamicDocument
 } from '../socketEventTypes.js';
+import type { IoSocket } from '../socketTypes.js';
 
-const onStreamUpdate: (
-    user: User,
-    socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
-) => ClientToServerEvents[IoClientEvent.STREAM_UPDATE] = (user, socket) => (payload) => {
-    if (!isValidStreamUpdate(payload) || !StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)) {
-        return;
-    }
-    relay(socket, payload);
-};
+const onStreamUpdate: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.STREAM_UPDATE] =
+    (user, socket) => (payload) => {
+        if (
+            !isValidStreamUpdate(payload) ||
+            !StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)
+        ) {
+            return;
+        }
+        relay(socket, payload);
+    };
 
-type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
 type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
 
 /**
@@ -32,14 +31,14 @@ const STREAM_ROOM_SUFFIX = ':stream';
 export const streamRoomOf = (roomId: string) => `${roomId}${STREAM_ROOM_SUFFIX}`;
 export const isStreamRoom = (room: string) => room.endsWith(STREAM_ROOM_SUFFIX);
 
-const dynamicRoomStreams = new WeakMap<SocketType, Map<string, StreamListener>>();
+const dynamicRoomStreams = new WeakMap<IoSocket, Map<string, StreamListener>>();
 
 /**
  * Relays STREAM_UPDATEs of the socket to a dynamic room (e.g. a text message room) where no
  * shared student group is available, while the socket is in the room's stream room.
  * Joining the room again keeps the single listener and sets the stream room anew.
  */
-export const startDynamicRoomStream = (socket: SocketType, roomId: string, canStream: boolean) => {
+export const startDynamicRoomStream = (socket: IoSocket, roomId: string, canStream: boolean) => {
     const streams = dynamicRoomStreams.get(socket) ?? new Map<string, StreamListener>();
     dynamicRoomStreams.set(socket, streams);
     // also leave: a socket may still be in the stream room from an upgrade of its user's access
@@ -56,7 +55,7 @@ export const startDynamicRoomStream = (socket: SocketType, roomId: string, canSt
     socket.on(IoClientEvent.STREAM_UPDATE, listener);
 };
 
-export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
+export const stopDynamicRoomStream = (socket: IoSocket, roomId: string) => {
     const streams = dynamicRoomStreams.get(socket);
     const listener = streams?.get(roomId);
     socket.leave(streamRoomOf(roomId));
@@ -67,7 +66,7 @@ export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
     socket.off(IoClientEvent.STREAM_UPDATE, listener);
 };
 
-const onStreamDynamicRoomUpdate: (roomId: string, socket: SocketType) => StreamListener =
+const onStreamDynamicRoomUpdate: (roomId: string, socket: IoSocket) => StreamListener =
     (roomId, socket) => (payload) => {
         if (!isValidStreamUpdate(payload)) {
             return;
@@ -84,7 +83,7 @@ const isValidStreamUpdate = (
     return typeof payload?.roomId === 'string' && typeof payload.id === 'string';
 };
 
-const relay = (socket: SocketType, payload: StreamedDynamicDocument) => {
+const relay = (socket: IoSocket, payload: StreamedDynamicDocument) => {
     const pkg: ChangedDocument = {
         data: payload.data,
         id: payload.id,
