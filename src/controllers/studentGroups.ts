@@ -59,11 +59,7 @@ export const setAdminRole: RequestHandler<{ id: string; userId: string }, any, {
 };
 
 export const addUser: RequestHandler<{ id: string; userId: string }, any, any> = async (req, res, next) => {
-    const { model, activityChanges } = await StudentGroup.addUser(
-        (req as any).user!,
-        req.params.id,
-        req.params.userId
-    );
+    const { model, activityChanges } = await StudentGroup.addUser(req.user, req.params.id, req.params.userId);
     activityChanges.forEach(updateActivitySockets);
 
     res.notifications = [
@@ -94,7 +90,7 @@ export const removeUser: RequestHandler<{ id: string; userId: string }, any, any
     next
 ) => {
     const { model, activityChanges } = await StudentGroup.removeUser(
-        (req as any).user!,
+        req.user,
         req.params.id,
         req.params.userId
     );
@@ -128,10 +124,7 @@ export const all: RequestHandler = async (req, res, next) => {
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
-    const { model: group, activityChanges } = await StudentGroup.deleteModel(
-        (req as any).user!,
-        req.params.id
-    );
+    const { model: group, activityChanges } = await StudentGroup.deleteModel(req.user, req.params.id);
     activityChanges.forEach(updateActivitySockets);
 
     res.notifications = [
