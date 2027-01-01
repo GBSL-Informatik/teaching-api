@@ -389,7 +389,7 @@ describe('PUT /activities/:id', () => {
             where: { documentRootId: activityId, userId: { in: [newOwner.id, people.owner.id] } }
         });
         expect(permissions.map((p) => p.access)).toEqual([Access.RW_User, Access.RW_User]);
-        // the transfer replaces the new owner's permission: managers get it with its new id
+        // managers get the permission the transfer creates for the new owner
         const newOwnerPermission = permissions.find((p) => p.userId === newOwner.id);
         expect(rootSentTo(people.admin.id)?.userPermissions).toContainEqual({
             id: newOwnerPermission?.id,
@@ -415,6 +415,26 @@ describe('PUT /activities/:id', () => {
         ]);
         expect(roomChanges(vi.mocked(leaveRoom).mock.calls)).toEqual([
             [[people.owner.id], streamRoomOf(activityId)]
+        ]);
+    });
+
+    it('keeps the permission a new owner already has, with write access', async () => {
+        const { people, activityId } = await createScene();
+        const newOwner = await createTestUser(Role.TEACHER);
+        const existing = await prisma.rootUserPermission.create({
+            data: { documentRootId: activityId, userId: newOwner.id, access: Access.RO_User }
+        });
+
+        const res = await agentAs(people.owner.id)
+            .put(`${API_URL}/activities/${activityId}`)
+            .send({ ownerId: newOwner.id });
+
+        expect(res.status).toBe(200);
+        const permissions = await prisma.rootUserPermission.findMany({
+            where: { documentRootId: activityId, userId: newOwner.id }
+        });
+        expect(permissions.map((p) => ({ id: p.id, access: p.access }))).toEqual([
+            { id: existing.id, access: Access.RW_User }
         ]);
     });
 

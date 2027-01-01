@@ -290,6 +290,11 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             return response;
         },
         async createModel(id: string, config: Config = {}): Promise<ApiDocumentRootWithoutDocuments> {
+            const userIds = (config.userPermissions ?? []).map((p) => p.userId);
+            // a duplicate would fail with P2002, which the controller takes for an existing document root
+            if (new Set(userIds).size !== userIds.length) {
+                throw new HTTP400Error('At most one user permission per user');
+            }
             const groupPermissions = config.groupPermissions || [];
             const access = asDocumentRootAccess(config.access);
             if (!ADMIN_USER_GROUP.checked) {

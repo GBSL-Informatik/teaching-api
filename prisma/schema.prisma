@@ -238,6 +238,7 @@ model RootUserPermission {
   view_DocumentUserPermissions    view_DocumentUserPermissions[]
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
 
+  @@unique([documentRootId, userId], map: "root_user_permissions_document_root_id_user_id_key")
   @@index([documentRootId], map: "root_user_permissions_document_root_id_index")
   @@index([userId], map: "root_user_permissions_user_id_index")
   @@map("root_user_permissions")

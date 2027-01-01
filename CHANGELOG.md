@@ -1,4 +1,10 @@
 # Changelog
+## 01.01.2027 one user permission per document root
+
+A user has at most one permission per document root: the migration `20270101120000_unique_root_user_permissions` adds a unique constraint on `root_user_permissions (document_root_id, user_id)` and fails while duplicates exist. `POST /permissions/user` for a user who already has a permission on the root now changes that permission.
+
+Before running `prisma migrate deploy`, create a backup and run [`docs/sql_scripts/remove_duplicate_root_user_permissions.sql`](docs/sql_scripts/remove_duplicate_root_user_permissions.sql): it lists the duplicates and keeps, per user and root, the permission with the highest access (the same rule as the views).
+
 ## 24.12.2026 https://github.com/GBSL-Informatik/teaching-api/pull/78
 
 Documents of others are only readable or writable with the stricter of the own access and `shared_access` (`None` < `RO` < `RW`), in the REST endpoints, the view `view__all_document_user_permissions` (migrated automatically) and the socket events.

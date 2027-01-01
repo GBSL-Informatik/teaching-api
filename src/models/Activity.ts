@@ -337,11 +337,10 @@ function Activity(db: PrismaClient['activity']) {
         },
 
         async _grantWriteAccess(tx: Prisma.TransactionClient, documentRootId: string, userId: string) {
-            await tx.rootUserPermission.deleteMany({
-                where: { documentRootId: documentRootId, userId: userId }
-            });
-            await tx.rootUserPermission.create({
-                data: { documentRootId: documentRootId, userId: userId, access: Access.RW_User }
+            await tx.rootUserPermission.upsert({
+                where: { documentRootId_userId: { documentRootId: documentRootId, userId: userId } },
+                create: { documentRootId: documentRootId, userId: userId, access: Access.RW_User },
+                update: { access: Access.RW_User }
             });
         }
     });

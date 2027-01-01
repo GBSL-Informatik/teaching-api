@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Access } from '../../../prisma/generated/enums.js';
 import app from '../../app.js';
 import { Role } from '../../models/User.js';
+import prisma from '../../prisma.js';
 import { API_URL, agentAs, createTestUser } from './helpers.js';
 
 describe('DocumentRoots (integration)', () => {
@@ -68,6 +69,20 @@ describe('DocumentRoots (integration)', () => {
         const res2 = await agent.post(`${API_URL}/documentRoots/${documentRootId}`).send({});
         expect(res2.status).toBe(200);
         expect(res2.body.id).toBe(documentRootId);
+    });
+
+    // a second permission of the same user would fail as if the document root existed already
+    it('rejects a document root with two permissions for the same user', async () => {
+        const user = await createTestUser(Role.STUDENT);
+        const documentRootId = randomUUID();
+        const permission = { userId: user.id, access: Access.RO_User };
+
+        const res = await agentAs(user.id)
+            .post(`${API_URL}/documentRoots/${documentRootId}`)
+            .send({ userPermissions: [permission, { ...permission, access: Access.RW_User }] });
+
+        expect(res.status).toBe(400);
+        expect(await prisma.documentRoot.findUnique({ where: { id: documentRootId } })).toBeNull();
     });
 
     it('only allows an admin to delete a document root', async () => {
