@@ -1,16 +1,11 @@
 import { randomUUID } from 'crypto';
-import type { DefaultEventsMap, Socket } from 'socket.io';
 import request from 'supertest';
 import { vi } from 'vitest';
 import app from '../../app.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
-import {
-    ClientToServerEvents,
-    IoClientEvent,
-    ServerToClientEvents,
-    StreamedDynamicDocument
-} from '../../routes/socketEventTypes.js';
+import { IoClientEvent, StreamedDynamicDocument } from '../../routes/socketEventTypes.js';
+import type { IoSocket } from '../../routes/socketTypes.js';
 
 export const API_URL = '/api/v1';
 
@@ -29,7 +24,6 @@ export const agentAs = (userId: string) => {
 };
 
 type StreamListener = (payload: StreamedDynamicDocument) => void;
-type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
 
 /**
  * Stands in for a socket.io socket, since socket.io is not started in the tests. Pass `socket` to a
@@ -70,7 +64,7 @@ export const createFakeSocket = () => {
     const streamAnything = (payload: unknown) => {
         streamListeners.forEach((listener) => (listener as (payload: unknown) => void)(payload));
     };
-    return { id, socket: socket as unknown as SocketType, ...mocks, streamUpdate, streamAnything };
+    return { id, socket: socket as unknown as IoSocket, ...mocks, streamUpdate, streamAnything };
 };
 
 /**

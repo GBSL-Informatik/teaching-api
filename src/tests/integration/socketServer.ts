@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import EventRouter from '../../routes/socketEvents.js';
 import { ClientToServerEvents, ServerToClientEvents } from '../../routes/socketEventTypes.js';
+import type { IoServer } from '../../routes/socketTypes.js';
 
 const ACK_TIMEOUT_MS = 5_000;
 
@@ -13,7 +14,7 @@ const ACK_TIMEOUT_MS = 5_000;
  */
 export const startSocketServer = async () => {
     const httpServer = http.createServer();
-    const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer);
+    const io: IoServer = new Server(httpServer);
     EventRouter(io);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;

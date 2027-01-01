@@ -1,16 +1,17 @@
 import type http from 'http';
 import { Server } from 'socket.io';
 import EventRouter from './routes/socketEvents.js';
-import type { ClientToServerEvents, Notification, ServerToClientEvents } from './routes/socketEventTypes.js';
+import type { Notification } from './routes/socketEventTypes.js';
+import type { IoServer } from './routes/socketTypes.js';
 import { CORS_ORIGIN } from './utils/originConfig.js';
 
-let _io: Server<ClientToServerEvents, ServerToClientEvents>;
+let _io: IoServer;
 
 export const initialize = (server: http.Server) => {
     if (_io) {
         return _io;
     }
-    _io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
+    _io = new Server(server, {
         cors: { origin: CORS_ORIGIN, credentials: true, methods: ['GET', 'POST', 'PUT', 'DELETE'] },
         pingInterval: 15_000,
         pingTimeout: 20_000,

@@ -1,6 +1,5 @@
 /* istanbul ignore file */
 
-import { Server } from 'socket.io';
 import { type User } from '../../prisma/generated/client.js';
 import { auth } from '../auth.js';
 import StudentGroup from '../models/StudentGroup.js';
@@ -10,7 +9,8 @@ import onAction from './event-handlers/action.handler.js';
 import onJoinRoom from './event-handlers/joinRoom.handler.js';
 import onLeaveRoom from './event-handlers/leaveRoom.handler.js';
 import onStreamUpdate, { isStreamRoom } from './event-handlers/streamUpdate.handler.js';
-import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from './socketEventTypes.js';
+import { IoClientEvent, IoEvent } from './socketEventTypes.js';
+import type { IoServer } from './socketTypes.js';
 
 export enum IoRoom {
     ADMIN = 'admin',
@@ -22,7 +22,7 @@ export const roomSizes = (rooms: Map<string, Set<string>>): [string, number][] =
     return [...rooms].filter(([id]) => !isStreamRoom(id)).map(([id, sockets]) => [id, sockets.size]);
 };
 
-const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
+const EventRouter = (io: IoServer) => {
     io.use(async (socket, next) => {
         const token = socket.handshake.auth.token;
 
@@ -31,13 +31,13 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         if (!session?.user) {
             return next(new Error('Unauthorized'));
         }
-        socket.data.user = session.user;
+        socket.data.user = session.user as User;
         next();
     });
 
     // register all handlers before the first await: clients may send events right after connecting
     io.on('connection', async (socket) => {
-        const user = socket.data.user as User;
+        const user = socket.data.user;
         socket.join(user.id);
         if (user.role === Role.ADMIN) {
             socket.join(IoRoom.ADMIN);

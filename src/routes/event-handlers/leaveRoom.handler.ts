@@ -1,16 +1,13 @@
-import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User } from '../../../prisma/generated/client.js';
 import Activity from '../../models/Activity.js';
 import { hasElevatedAccess } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import Logger from '../../utils/logger.js';
-import { ClientToServerEvents, IoClientEvent, ServerToClientEvents } from '../socketEventTypes.js';
+import { ClientToServerEvents, IoClientEvent } from '../socketEventTypes.js';
+import type { IoSocket } from '../socketTypes.js';
 import { stopDynamicRoomStream } from './streamUpdate.handler.js';
 
-const onLeaveRoom: (
-    user: User,
-    socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
-) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
+const onLeaveRoom: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
     (user, socket) => async (roomId: string, callback: (left: boolean) => void) => {
         if (typeof callback !== 'function') {
             return;
