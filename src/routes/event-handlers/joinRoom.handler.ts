@@ -19,6 +19,9 @@ const NO_ACCESS: RoomAccess = { canJoin: false, canStream: false };
 
 const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
     (user, socket) => async (roomId: string, callback: (joined: boolean) => void) => {
+        if (typeof callback !== 'function') {
+            return;
+        }
         const access = await getRoomAccess(user, roomId).catch((error) => {
             Logger.error(`Error checking access to room ${roomId}: ${error}`);
             return NO_ACCESS;

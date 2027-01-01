@@ -3,12 +3,24 @@ import { User } from '../../../prisma/generated/client.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import Logger from '../../utils/logger.js';
-import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from '../socketEventTypes.js';
+import {
+    Action,
+    ClientToServerEvents,
+    IoClientEvent,
+    IoEvent,
+    ServerToClientEvents
+} from '../socketEventTypes.js';
 
 const onAction: (
     user: User,
     socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
 ) => ClientToServerEvents[IoClientEvent.ACTION] = (user, socket) => (navRequest, onDone) => {
+    if (typeof onDone !== 'function') {
+        return;
+    }
+    if (!isValidAction(navRequest)) {
+        return onDone(false);
+    }
     if (user.role === Role.ADMIN) {
         socket
             .to([...navRequest.roomIds, ...navRequest.userIds])
@@ -98,6 +110,14 @@ const onAction: (
             Logger.error(`Error checking room access for action: ${error}`);
             onDone(false);
         });
+};
+
+const isListOfIds = (ids: unknown): ids is string[] => {
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string');
+};
+
+const isValidAction = (navRequest?: Partial<Action> | null): navRequest is Action => {
+    return isListOfIds(navRequest?.roomIds) && isListOfIds(navRequest?.userIds);
 };
 
 export default onAction;

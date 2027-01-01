@@ -7,30 +7,18 @@ import {
     ClientToServerEvents,
     IoClientEvent,
     IoEvent,
-    ServerToClientEvents
+    ServerToClientEvents,
+    StreamedDynamicDocument
 } from '../socketEventTypes.js';
 
 const onStreamUpdate: (
     user: User,
     socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
 ) => ClientToServerEvents[IoClientEvent.STREAM_UPDATE] = (user, socket) => (payload) => {
-    if (!StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)) {
+    if (!isValidStreamUpdate(payload) || !StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)) {
         return;
     }
-    const pkg: ChangedDocument = {
-        data: payload.data,
-        id: payload.id,
-        updatedAt: new Date().toISOString() as unknown as Date
-    };
-    if (payload.meta) {
-        pkg.meta = payload.meta;
-    }
-
-    Logger.debug(
-        `[${pkg.updatedAt}] ${user.name} (${user.id}) @ room ${payload.roomId} -> ${JSON.stringify(pkg)}`
-    );
-
-    socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
+    relay(socket, payload);
 };
 
 type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
@@ -81,20 +69,36 @@ export const stopDynamicRoomStream = (socket: SocketType, roomId: string) => {
 
 const onStreamDynamicRoomUpdate: (roomId: string, socket: SocketType) => StreamListener =
     (roomId, socket) => (payload) => {
+        if (!isValidStreamUpdate(payload)) {
+            return;
+        }
         if (roomId !== payload.roomId || !socket.rooms.has(streamRoomOf(roomId))) {
             return;
         }
-        const pkg: ChangedDocument = {
-            data: payload.data,
-            id: payload.id,
-            updatedAt: new Date().toISOString() as unknown as Date
-        };
-        if (payload.meta) {
-            pkg.meta = payload.meta;
-        }
-        Logger.debug(`[${pkg.updatedAt}] dynamic ${pkg.id} @ room ${roomId} -> ${JSON.stringify(pkg.data)}`);
-
-        socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
+        relay(socket, payload);
     };
+
+const isValidStreamUpdate = (
+    payload?: Partial<StreamedDynamicDocument> | null
+): payload is StreamedDynamicDocument => {
+    return typeof payload?.roomId === 'string' && typeof payload.id === 'string';
+};
+
+const relay = (socket: SocketType, payload: StreamedDynamicDocument) => {
+    const pkg: ChangedDocument = {
+        data: payload.data,
+        id: payload.id,
+        updatedAt: new Date().toISOString() as unknown as Date
+    };
+    if (payload.meta) {
+        pkg.meta = payload.meta;
+    }
+    try {
+        socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
+    } catch (error) {
+        // serializing deeply nested data exceeds the call stack, which would stop the server
+        Logger.error(`Error relaying a stream update to room ${payload.roomId}: ${error}`);
+    }
+};
 
 export default onStreamUpdate;

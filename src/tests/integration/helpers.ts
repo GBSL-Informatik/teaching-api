@@ -66,7 +66,22 @@ export const createFakeSocket = () => {
     const streamUpdate = (roomId: string) => {
         streamListeners.forEach((listener) => listener({ id: randomUUID(), data: {}, roomId }));
     };
-    return { id, socket: socket as unknown as SocketType, ...mocks, streamUpdate };
+    /** sends a payload that a client may send, whatever its type */
+    const streamAnything = (payload: unknown) => {
+        streamListeners.forEach((listener) => (listener as (payload: unknown) => void)(payload));
+    };
+    return { id, socket: socket as unknown as SocketType, ...mocks, streamUpdate, streamAnything };
+};
+
+/**
+ * Calls a socket event handler with arguments of any type, as a client may send them.
+ * Returns what the handler returns, a promise for async handlers.
+ */
+export const sendAnything = <Args extends unknown[]>(
+    handler: (...args: Args) => void,
+    ...args: unknown[]
+) => {
+    return (handler as unknown as (...args: unknown[]) => unknown)(...args);
 };
 
 export type FakeSocket = ReturnType<typeof createFakeSocket>;
