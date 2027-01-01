@@ -277,6 +277,9 @@ function Activity(db: PrismaClient['activity']) {
          */
         async updateModel(actor: User, id: string, data: UpdateConfig): Promise<AccessChange<ApiActivity>> {
             const record = await this._findOrThrow(actor, id);
+            if (!canManageActivity(actor, record)) {
+                throw new HTTP403Error('Not authorized');
+            }
             const update = getData(data, true);
             if (update.name !== undefined && isBlank(update.name)) {
                 throw new HTTP400Error('The name must not be empty');
@@ -285,7 +288,6 @@ function Activity(db: PrismaClient['activity']) {
                 await this._ensureCanOwn(update.ownerId);
             }
 
-            // changeAccess lets only managers through
             return DocumentRoot.changeAccess(actor, id, async () => {
                 const activity = await prisma.$transaction(async (tx) => {
                     if (update.ownerId && update.ownerId !== record.ownerId) {
