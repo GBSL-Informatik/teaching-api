@@ -20,7 +20,7 @@ import {
     RWAccess
 } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
-import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
+import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import { ApiDocument } from './Document.js';
 import type { ApiGroupPermission } from './RootGroupPermission.js';
 import type { ApiUserPermission } from './RootUserPermission.js';
@@ -472,6 +472,10 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             }
             if (actor.role !== Role.ADMIN) {
                 throw new HTTP403Error('Not authorized');
+            }
+            // only deleting the activity tells its members and closes its socket rooms
+            if (await prisma.activity.findUnique({ where: { id: id } })) {
+                throw new HTTP400Error('Delete the activity instead');
             }
 
             const model = await db.delete({

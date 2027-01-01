@@ -17,6 +17,11 @@ export enum IoRoom {
     ALL = 'all'
 }
 
+/** The socket rooms with the number of their sockets, without the stream rooms */
+export const roomSizes = (rooms: Map<string, Set<string>>): [string, number][] => {
+    return [...rooms].filter(([id]) => !isStreamRoom(id)).map(([id, sockets]) => [id, sockets.size]);
+};
+
 const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
     io.on('connection', async (socket) => {
         const token = socket.handshake.auth.token;
@@ -30,9 +35,7 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         socket.join(user.id);
         if (user.role === Role.ADMIN) {
             socket.join(IoRoom.ADMIN);
-            const rooms = [...io.sockets.adapter.rooms.keys()].map(
-                (id) => [id, io.sockets.adapter.rooms.get(id)?.size || 0] as [string, number]
-            );
+            const rooms = roomSizes(io.sockets.adapter.rooms);
             io.to(IoRoom.ADMIN).emit(IoEvent.CONNECTED_CLIENTS, { rooms: rooms, type: 'full' });
         }
         if (hasElevatedAccess(user.role)) {

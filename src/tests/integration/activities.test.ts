@@ -488,6 +488,17 @@ describe('DELETE /activities/:id', () => {
     });
 });
 
+describe('DELETE /documentRoots/:id', () => {
+    it('keeps the root of an activity, which is deleted with the activity', async () => {
+        const { people, activityId } = await createScene();
+
+        const res = await agentAs(people.admin.id).delete(`${API_URL}/documentRoots/${activityId}`);
+
+        expect(res.status).toBe(400);
+        expect(await prisma.activity.count({ where: { id: activityId } })).toBe(1);
+    });
+});
+
 describe('Deleting the owner', () => {
     it('keeps the activity without owner, managed by admins', async () => {
         const { people, activityId } = await createScene();
