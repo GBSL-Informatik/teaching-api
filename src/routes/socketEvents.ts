@@ -23,15 +23,21 @@ export const roomSizes = (rooms: Map<string, Set<string>>): [string, number][] =
 };
 
 const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
-    io.on('connection', async (socket) => {
+    io.use(async (socket, next) => {
         const token = socket.handshake.auth.token;
 
         const session = await auth.api.verifyOneTimeToken({ body: { token } }).catch(() => null);
 
         if (!session?.user) {
-            return socket.disconnect();
+            return next(new Error('Unauthorized'));
         }
-        const user = session.user as User;
+        socket.data.user = session.user;
+        next();
+    });
+
+    // register all handlers before the first await: clients may send events right after connecting
+    io.on('connection', async (socket) => {
+        const user = socket.data.user as User;
         socket.join(user.id);
         if (user.role === Role.ADMIN) {
             socket.join(IoRoom.ADMIN);

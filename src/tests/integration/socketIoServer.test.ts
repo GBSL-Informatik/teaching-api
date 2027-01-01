@@ -9,6 +9,7 @@ const { addressed } = vi.hoisted(() => ({ addressed: [] as Addressed[] }));
 // records which rooms each call addresses: an empty list of rooms would reach every socket
 vi.mock('socket.io', () => ({
     Server: class {
+        use() {}
         on() {}
         of() {
             return { adapter: { on() {} } };
