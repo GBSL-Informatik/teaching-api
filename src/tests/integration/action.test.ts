@@ -5,7 +5,7 @@ import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onAction from '../../routes/event-handlers/action.handler.js';
 import { Action, IoEvent } from '../../routes/socketEventTypes.js';
-import { createFakeSocket, createTestStudentGroup, createTestUser } from './helpers.js';
+import { createFakeSocket, createTestStudentGroup, createTestUser, sendAnything } from './helpers.js';
 
 const action = { type: 'nav', url: '/' };
 
@@ -99,5 +99,32 @@ describe('ACTION', () => {
         const result = await sendAction(teacher, { roomIds: [randomUUID()], userIds: [randomUUID()] });
         expect(result.ok).toBe(false);
         expect(result.emit).not.toHaveBeenCalled();
+    });
+});
+
+// admins send without a query, so nothing catches a malformed request for them
+describe('ACTION with a malformed request', () => {
+    it.each([
+        { case: 'no request', request: null },
+        { case: 'roomIds that are not a list', request: { action, roomIds: 'room', userIds: [] } },
+        { case: 'userIds that are not a list', request: { action, roomIds: [], userIds: null } },
+        { case: 'an id that is not a string', request: { action, roomIds: [{ id: 'room' }], userIds: [] } }
+    ])('acknowledges false for $case', async ({ request }) => {
+        const admin = await createTestUser(Role.ADMIN);
+        const fake = createFakeSocket();
+
+        const ok = await new Promise((resolve) =>
+            sendAnything(onAction(admin, fake.socket), request, resolve)
+        );
+        expect(ok).toBe(false);
+        expect(fake.emit).not.toHaveBeenCalled();
+    });
+
+    it('ignores a request without a callback', async () => {
+        const admin = await createTestUser(Role.ADMIN);
+        const fake = createFakeSocket();
+
+        sendAnything(onAction(admin, fake.socket), { action, roomIds: [randomUUID()], userIds: [] });
+        expect(fake.emit).not.toHaveBeenCalled();
     });
 });

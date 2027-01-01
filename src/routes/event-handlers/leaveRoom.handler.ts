@@ -12,6 +12,12 @@ const onLeaveRoom: (
     socket: Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>
 ) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
     (user, socket) => async (roomId: string, callback: (left: boolean) => void) => {
+        if (typeof callback !== 'function') {
+            return;
+        }
+        if (typeof roomId !== 'string') {
+            return callback(false);
+        }
         const canLeave = await canLeaveRoom(user, roomId).catch((error) => {
             Logger.error(`Error checking membership of room ${roomId}: ${error}`);
             return false;

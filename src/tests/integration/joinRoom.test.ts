@@ -7,7 +7,13 @@ import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
 import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
 import { IoEvent } from '../../routes/socketEventTypes.js';
-import { createFakeSocket, createTestStudentGroup, createTestUser, FakeSocket } from './helpers.js';
+import {
+    createFakeSocket,
+    createTestStudentGroup,
+    createTestUser,
+    FakeSocket,
+    sendAnything
+} from './helpers.js';
 
 const joinWith = (fake: FakeSocket, user: User, roomId: string) => {
     return new Promise<boolean>((resolve) => onJoinRoom(user, fake.socket)(roomId, resolve));
@@ -223,5 +229,13 @@ describe('JOIN_ROOM', () => {
         vi.spyOn(prisma.studentGroup, 'findUnique').mockRejectedValueOnce(new Error('db down'));
 
         await expectRejected(teacher, randomUUID());
+    });
+
+    it('ignores a request without a callback', async () => {
+        const admin = await createTestUser(Role.ADMIN);
+        const fake = createFakeSocket();
+
+        await sendAnything(onJoinRoom(admin, fake.socket), randomUUID());
+        expect(fake.join).not.toHaveBeenCalled();
     });
 });
