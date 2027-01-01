@@ -112,6 +112,8 @@ const prepareGroupPermission = (
     return { id: permission.id, access: permission.access, groupId: permission.studentGroupId };
 };
 
+const hasDuplicates = (ids: string[]) => new Set(ids).size !== ids.length;
+
 const prepareUserPermission = (permission: Omit<RootUserPermission, 'documentRootId'>): ApiUserPermission => {
     return { id: permission.id, access: permission.access, userId: permission.userId };
 };
@@ -290,12 +292,14 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             return response;
         },
         async createModel(id: string, config: Config = {}): Promise<ApiDocumentRootWithoutDocuments> {
-            const userIds = (config.userPermissions ?? []).map((p) => p.userId);
+            const groupPermissions = config.groupPermissions || [];
             // a duplicate would fail with P2002, which the controller takes for an existing document root
-            if (new Set(userIds).size !== userIds.length) {
+            if (hasDuplicates((config.userPermissions ?? []).map((p) => p.userId))) {
                 throw new HTTP400Error('At most one user permission per user');
             }
-            const groupPermissions = config.groupPermissions || [];
+            if (hasDuplicates(groupPermissions.map((p) => p.groupId))) {
+                throw new HTTP400Error('At most one group permission per group');
+            }
             const access = asDocumentRootAccess(config.access);
             if (!ADMIN_USER_GROUP.checked) {
                 await this._checkAdminUserGroup();

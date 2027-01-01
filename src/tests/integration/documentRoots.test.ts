@@ -1,11 +1,12 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { User } from '../../../prisma/generated/client.js';
 import { Access } from '../../../prisma/generated/enums.js';
 import app from '../../app.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
-import { API_URL, agentAs, createTestUser } from './helpers.js';
+import { API_URL, agentAs, createTestStudentGroup, createTestUser } from './helpers.js';
 
 describe('DocumentRoots (integration)', () => {
     it('lets a student create and fetch a document root', async () => {
@@ -71,15 +72,24 @@ describe('DocumentRoots (integration)', () => {
         expect(res2.body.id).toBe(documentRootId);
     });
 
-    // a second permission of the same user would fail as if the document root existed already
-    it('rejects a document root with two permissions for the same user', async () => {
+    // a second permission of the same user or group would fail as if the document root existed already
+    it.each([
+        { kind: 'userPermissions', subjectOf: (user: User, groupId: string) => ({ userId: user.id }) },
+        { kind: 'groupPermissions', subjectOf: (user: User, groupId: string) => ({ groupId: groupId }) }
+    ])('rejects a document root with two $kind for the same subject', async ({ kind, subjectOf }) => {
         const user = await createTestUser(Role.STUDENT);
+        const group = await createTestStudentGroup('class', [], [user.id]);
+        const subject = subjectOf(user, group.id);
         const documentRootId = randomUUID();
-        const permission = { userId: user.id, access: Access.RO_User };
 
         const res = await agentAs(user.id)
             .post(`${API_URL}/documentRoots/${documentRootId}`)
-            .send({ userPermissions: [permission, { ...permission, access: Access.RW_User }] });
+            .send({
+                [kind]: [
+                    { ...subject, access: Access.RO_DocumentRoot },
+                    { ...subject, access: Access.RW_DocumentRoot }
+                ]
+            });
 
         expect(res.status).toBe(400);
         expect(await prisma.documentRoot.findUnique({ where: { id: documentRootId } })).toBeNull();

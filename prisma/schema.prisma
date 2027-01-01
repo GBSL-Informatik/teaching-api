@@ -225,6 +225,7 @@ model RootGroupPermission {
   view_DocumentUserPermissions    view_DocumentUserPermissions[]
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
 
+  @@unique([documentRootId, studentGroupId], map: "root_group_permissions_document_root_id_student_group_id_key")
   @@map("root_group_permissions")
 }
 
