@@ -3,16 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '../../auth.js';
 import { Role } from '../../models/User.js';
 import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
+import { liveRoomOf, senderRoomOf } from '../../routes/liveChannel.js';
 import { roomSizes } from '../../routes/socketEvents.js';
 import { IoClientEvent } from '../../routes/socketEventTypes.js';
 import { createTestStudentGroup, createTestUser } from './helpers.js';
 import { SocketServer, startSocketServer } from './socketServer.js';
 
 describe('Connected clients for admins', () => {
-    it('lists the rooms with their sizes, without the stream rooms', () => {
+    it('lists the rooms with their sizes, without the stream and live rooms', () => {
         const rooms = new Map([
             ['activity', new Set(['socket-a', 'socket-b'])],
-            [streamRoomOf('activity'), new Set(['socket-a'])]
+            [streamRoomOf('activity'), new Set(['socket-a'])],
+            ...(['member', 'screen'] as const).map(
+                (role) => [liveRoomOf('activity', role), new Set(['socket-a'])] as const
+            ),
+            [senderRoomOf('activity'), new Set(['socket-a'])]
         ]);
 
         expect(roomSizes(rooms)).toEqual([['activity', 2]]);

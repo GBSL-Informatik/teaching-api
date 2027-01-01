@@ -9,7 +9,11 @@ import Logger from '../utils/logger.js';
 import onAction from './event-handlers/action.handler.js';
 import onJoinRoom from './event-handlers/joinRoom.handler.js';
 import onLeaveRoom from './event-handlers/leaveRoom.handler.js';
+import onLiveJoin from './event-handlers/liveJoin.handler.js';
+import onLiveLeave from './event-handlers/liveLeave.handler.js';
+import onLiveSend from './event-handlers/liveSend.handler.js';
 import onStreamUpdate, { isStreamRoom } from './event-handlers/streamUpdate.handler.js';
+import { activityOfScreensRoom, countScreens, isLiveRoom, liveRoomOf } from './liveChannel.js';
 import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from './socketEventTypes.js';
 
 export enum IoRoom {
@@ -17,9 +21,12 @@ export enum IoRoom {
     ALL = 'all'
 }
 
-/** The socket rooms with the number of their sockets, without the stream rooms */
+/** stream and live rooms mark what a socket may do in an activity, their size is of no interest to admins */
+const isInternalRoom = (room: string) => isStreamRoom(room) || isLiveRoom(room);
+
+/** The socket rooms with the number of their sockets, without the internal rooms */
 export const roomSizes = (rooms: Map<string, Set<string>>): [string, number][] => {
-    return [...rooms].filter(([id]) => !isStreamRoom(id)).map(([id, sockets]) => [id, sockets.size]);
+    return [...rooms].filter(([id]) => !isInternalRoom(id)).map(([id, sockets]) => [id, sockets.size]);
 };
 
 const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
@@ -51,6 +58,9 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         socket.on(IoClientEvent.JOIN_ROOM, onJoinRoom(user, socket));
         socket.on(IoClientEvent.LEAVE_ROOM, onLeaveRoom(user, socket));
         socket.on(IoClientEvent.STREAM_UPDATE, onStreamUpdate(user, socket));
+        socket.on(IoClientEvent.LIVE_JOIN, onLiveJoin(user, socket));
+        socket.on(IoClientEvent.LIVE_LEAVE, onLiveLeave(user, socket));
+        socket.on(IoClientEvent.LIVE_SEND, onLiveSend(user, socket));
         const groups = await StudentGroup.all(user);
         const groupIds = groups.map((group) => group.id);
         if (groupIds.length > 0) {
@@ -70,10 +80,21 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         Logger.info(`Socket.io reconnect ${socket.id}`);
     });
 
-    // stream rooms only mark who may stream to a room, their size is of no interest
-    io.of('/').adapter.on('join-room', (room, id) => {
-        if (isStreamRoom(room)) {
+    // every join and leave of a screens room, also by a disconnect or a loss of access, is one change
+    const notifyLiveScreens = (room: string) => {
+        const activityId = activityOfScreensRoom(room);
+        if (!activityId) {
             return;
+        }
+        io.to([liveRoomOf(activityId, 'member'), room]).emit(IoEvent.LIVE_SCREENS, {
+            activityId: activityId,
+            count: countScreens(io.of('/'), activityId)
+        });
+    };
+
+    io.of('/').adapter.on('join-room', (room, id) => {
+        if (isInternalRoom(room)) {
+            return notifyLiveScreens(room);
         }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
@@ -82,8 +103,8 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         });
     });
     io.of('/').adapter.on('leave-room', (room, id) => {
-        if (isStreamRoom(room)) {
-            return;
+        if (isInternalRoom(room)) {
+            return notifyLiveScreens(room);
         }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {

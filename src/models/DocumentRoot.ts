@@ -171,7 +171,8 @@ const ownAccessResolver = (documentRoot: DocumentRootWithAllPermissions) => {
     };
 };
 
-const ownAccessIn = (audience: ActivityAudience, userId: string): Access | undefined => {
+/** `undefined` for people without access */
+export const ownAccessIn = (audience: ActivityAudience, userId: string): Access | undefined => {
     return audience.managers.get(userId) ?? audience.members.get(userId);
 };
 

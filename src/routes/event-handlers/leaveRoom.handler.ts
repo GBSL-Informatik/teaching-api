@@ -4,6 +4,7 @@ import Activity from '../../models/Activity.js';
 import { hasElevatedAccess } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import Logger from '../../utils/logger.js';
+import { isLiveRoom } from '../liveChannel.js';
 import { ClientToServerEvents, IoClientEvent, ServerToClientEvents } from '../socketEventTypes.js';
 import { stopDynamicRoomStream } from './streamUpdate.handler.js';
 
@@ -14,6 +15,10 @@ const onLeaveRoom: (
     (user, socket) => async (roomId: string, callback: (left: boolean) => void) => {
         if (typeof callback !== 'function') {
             return;
+        }
+        // the live rooms only through LIVE_LEAVE, which also ends the right to send
+        if (isLiveRoom(roomId)) {
+            return callback(false);
         }
         const canLeave = await canLeaveRoom(user, roomId).catch((error) => {
             Logger.error(`Error checking membership of room ${roomId}: ${error}`);

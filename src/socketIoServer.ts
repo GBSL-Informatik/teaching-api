@@ -1,5 +1,8 @@
 import type http from 'http';
 import { Server } from 'socket.io';
+import { type User } from '../prisma/generated/client.js';
+import { type LiveAccess } from './helpers/accessPolicy.js';
+import { updateLiveRolesIn } from './routes/liveChannel.js';
 import EventRouter from './routes/socketEvents.js';
 import type { ClientToServerEvents, Notification, ServerToClientEvents } from './routes/socketEventTypes.js';
 import { CORS_ORIGIN } from './utils/originConfig.js';
@@ -43,6 +46,11 @@ export const leaveRoom = (from: string | string[], roomId: string) => {
         return;
     }
     getIo().in(from).socketsLeave(roomId);
+};
+
+/** Applies changed access to the live channel of an activity, see `updateLiveRolesIn` */
+export const updateLiveRoles = (activityId: string, accessOf: (user: User) => LiveAccess) => {
+    updateLiveRolesIn(getIo(), activityId, accessOf);
 };
 
 export const notify = (notification: Notification, sid?: string) => {

@@ -39,6 +39,7 @@ vi.mock('../../socketIoServer.js', () => ({
     getIo: vi.fn(),
     joinRoom: vi.fn(),
     leaveRoom: vi.fn(),
+    updateLiveRoles: vi.fn(),
     notify: vi.fn()
 }));
 

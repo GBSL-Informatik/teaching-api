@@ -1,5 +1,5 @@
 import { Access, User } from '../../prisma/generated/client.js';
-import { Role } from '../models/User.js';
+import { hasElevatedAccess, Role } from '../models/User.js';
 
 export const NoneAccess = new Set<Access | undefined>([
     Access.None_DocumentRoot,
@@ -82,6 +82,36 @@ export const ownAccess = (documentRoot: {
 /** Managers of an activity: its owner and admins. */
 export const canManageActivity = (actor: User, activity: { ownerId: string | null }): boolean => {
     return actor.role === Role.ADMIN || activity.ownerId === actor.id;
+};
+
+/** What a person may do in the live channel of an activity */
+export interface LiveAccess {
+    /** join as member: receives messages to members */
+    member: boolean;
+    /** send to the screens, as member */
+    sender: boolean;
+    /** join as screen: receives messages to screens and sends to members */
+    screen: boolean;
+}
+
+export const NO_LIVE_ACCESS: LiveAccess = { member: false, sender: false, screen: false };
+
+/**
+ * Only the own access decides, not the shared access or the role in a student group. The owner always
+ * opens a screen, other teachers and admins need own access RW.
+ */
+export const liveAccess = (
+    actor: Pick<User, 'id' | 'role'>,
+    activity: { ownerId: string | null },
+    ownAccess: Access | undefined
+): LiveAccess => {
+    const canRead = !!ownAccess && !NoneAccess.has(ownAccess);
+    const canWrite = RWAccess.has(ownAccess);
+    return {
+        member: canRead,
+        sender: canWrite,
+        screen: activity.ownerId === actor.id || (canWrite && hasElevatedAccess(actor.role))
+    };
 };
 
 /** What a person may do with documents of others: the stricter of their own and the shared access. */
