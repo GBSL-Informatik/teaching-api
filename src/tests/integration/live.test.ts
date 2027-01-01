@@ -423,7 +423,10 @@ describe('LIVE_SEND', () => {
             ]);
             expect(await sender.send(toScreens(otherActivityId))).toEqual({ ok: true, receivers: 1 });
             expect(await otherSender.send(toScreens(activityId))).toEqual({ ok: true, receivers: 1 });
-            // joining again does not reset the rate
+            // neither joining again nor leaving and joining again resets the rate
+            expect(await sender.join(activityId, 'member')).toMatchObject({ ok: true });
+            expect(await sender.send(toScreens(activityId))).toEqual({ ok: false, receivers: 0 });
+            sender.leave(activityId, 'member');
             expect(await sender.join(activityId, 'member')).toMatchObject({ ok: true });
             expect(await sender.send(toScreens(activityId))).toEqual({ ok: false, receivers: 0 });
 

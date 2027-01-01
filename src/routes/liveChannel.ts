@@ -49,7 +49,10 @@ export interface JoinRequest {
 }
 
 interface SocketState {
-    /** per activity the socket takes part in, with either role */
+    /**
+     * per activity the socket joined, kept after leaving: leaving and joining again must not reset the rate.
+     * Who may send is decided by the rooms.
+     */
     participations: Map<string, Participation>;
     /** per activity and role: how often the socket left it, so a join that was checking meanwhile does not join */
     leaves: Map<string, number>;
@@ -113,12 +116,9 @@ export const leave = (socket: SocketType, activityId: string, role: LiveRole) =>
     if (role === 'member') {
         socket.leave(senderRoomOf(activityId));
     }
-    if (!takesPart(socket, activityId)) {
-        state.participations.delete(activityId);
-    }
 };
 
-/** `undefined` if the socket does not take part in the activity */
+/** `undefined` if the socket never joined the activity */
 export const participationOf = (socket: SocketType, activityId: string): Participation | undefined => {
     return socketStates.get(socket)?.participations.get(activityId);
 };
@@ -164,13 +164,6 @@ const setSender = (socket: SocketType, activityId: string, isSender: boolean) =>
     } else {
         socket.leave(senderRoomOf(activityId));
     }
-};
-
-const takesPart = (socket: SocketType, activityId: string): boolean => {
-    return (
-        socket.rooms.has(liveRoomOf(activityId, 'member')) ||
-        socket.rooms.has(liveRoomOf(activityId, 'screen'))
-    );
 };
 
 const createRateLimit = (maxPerSecond: number) => {
