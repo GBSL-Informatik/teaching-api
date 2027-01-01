@@ -80,6 +80,14 @@ describe('ACTION', () => {
         expect(audienceOf(result)).toEqual([otherGroup.id, student.id].sort());
     });
 
+    it('sends an action of an admin without recipients to nobody', async () => {
+        const admin = await createTestUser(Role.ADMIN);
+
+        const result = await sendAction(admin, { roomIds: [], userIds: [] });
+        expect(result.ok).toBe(true);
+        expect(result.emit).not.toHaveBeenCalled();
+    });
+
     it('acknowledges false when the group query fails', async () => {
         const teacher = await createTestUser(Role.TEACHER);
         vi.spyOn(prisma.studentGroup, 'findMany').mockRejectedValueOnce(new Error('db down'));
