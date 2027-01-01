@@ -18,7 +18,7 @@ const onStreamUpdate: (
     if (!isValidStreamUpdate(payload) || !StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)) {
         return;
     }
-    relay(socket, payload, `${user.name} (${user.id})`);
+    relay(socket, payload);
 };
 
 type SocketType = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, any>;
@@ -75,7 +75,7 @@ const onStreamDynamicRoomUpdate: (roomId: string, socket: SocketType) => StreamL
         if (roomId !== payload.roomId || !socket.rooms.has(streamRoomOf(roomId))) {
             return;
         }
-        relay(socket, payload, 'dynamic');
+        relay(socket, payload);
     };
 
 const isValidStreamUpdate = (
@@ -84,7 +84,7 @@ const isValidStreamUpdate = (
     return typeof payload?.roomId === 'string' && typeof payload.id === 'string';
 };
 
-const relay = (socket: SocketType, payload: StreamedDynamicDocument, sender: string) => {
+const relay = (socket: SocketType, payload: StreamedDynamicDocument) => {
     const pkg: ChangedDocument = {
         data: payload.data,
         id: payload.id,
@@ -94,7 +94,6 @@ const relay = (socket: SocketType, payload: StreamedDynamicDocument, sender: str
         pkg.meta = payload.meta;
     }
     try {
-        Logger.debug(`[${pkg.updatedAt}] ${sender} @ room ${payload.roomId} -> ${JSON.stringify(pkg)}`);
         socket.to(payload.roomId).except(socket.id).emit(IoEvent.CHANGED_DOCUMENT, pkg);
     } catch (error) {
         // serializing deeply nested data exceeds the call stack, which would stop the server
