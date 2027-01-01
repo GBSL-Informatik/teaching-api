@@ -211,6 +211,8 @@ describe('POST /activities', () => {
         { name: 'an empty type', body: { type: '' } },
         { name: 'a name that is not a string', body: { name: 0 } },
         { name: 'no listId', body: { listId: undefined } },
+        { name: 'a listId that is not a UUID', body: { listId: 'chats' } },
+        { name: 'an id that is not a UUID', body: { id: 'chat' } },
         { name: 'a user access as shared access', body: { sharedAccess: Access.RW_User } }
     ])('rejects $name', async ({ body }) => {
         const teacher = await createTestUser(Role.TEACHER);
@@ -297,11 +299,14 @@ describe('Finding activities', () => {
         expect(res.status).toBe(404);
     });
 
-    it('requires a listId', async () => {
-        const student = await createTestUser();
-        const res = await agentAs(student.id).get(`${API_URL}/activities`);
-        expect(res.status).toBe(400);
-    });
+    it.each([{ query: '' }, { query: '?listId=chats' }])(
+        'requires a UUID as listId: "$query"',
+        async ({ query }) => {
+            const student = await createTestUser();
+            const res = await agentAs(student.id).get(`${API_URL}/activities${query}`);
+            expect(res.status).toBe(400);
+        }
+    );
 });
 
 describe('PUT /activities/:id', () => {
@@ -761,11 +766,14 @@ describe('GET /activities/permissions', () => {
         });
     });
 
-    it('requires a listId', async () => {
-        const student = await createTestUser();
-        const res = await agentAs(student.id).get(`${API_URL}/activities/permissions`);
-        expect(res.status).toBe(400);
-    });
+    it.each([{ query: '' }, { query: '?listId=chats' }])(
+        'requires a UUID as listId: "$query"',
+        async ({ query }) => {
+            const student = await createTestUser();
+            const res = await agentAs(student.id).get(`${API_URL}/activities/permissions${query}`);
+            expect(res.status).toBe(400);
+        }
+    );
 });
 
 describe('JOIN_ROOM for activities', () => {

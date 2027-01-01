@@ -128,9 +128,20 @@ const isBlank = (value: unknown) => {
     return typeof value !== 'string' || !value.trim();
 };
 
+/** Prisma rejects other values for a UUID column with an error that would answer 500 */
+const ensureUuid = (value: unknown, field: string) => {
+    if (typeof value !== 'string' || !UUID.test(value)) {
+        throw new HTTP400Error(`${field} must be a UUID`);
+    }
+};
+
 const validateCreateConfig = (config: CreateConfig) => {
     if (!config.listId || isBlank(config.type) || isBlank(config.name)) {
         throw new HTTP400Error('Missing listId, type or name');
+    }
+    ensureUuid(config.listId, 'listId');
+    if (config.id !== undefined) {
+        ensureUuid(config.id, 'id');
     }
     if (!SHARED_ACCESSES.has(config.sharedAccess)) {
         throw new HTTP400Error('sharedAccess must be an access of a document root');
@@ -144,6 +155,7 @@ const isUniqueConstraintError = (error: unknown) => {
 function Activity(db: PrismaClient['activity']) {
     return Object.assign(db, {
         async all(actor: User, listId: string): Promise<ApiActivity[]> {
+            ensureUuid(listId, 'listId');
             const activities = await db.findMany({
                 where: { listId: listId },
                 include: withOwnPermissions(actor.id),
@@ -156,6 +168,7 @@ function Activity(db: PrismaClient['activity']) {
 
         /** The permissions of the activities of a list the actor finds, as `findPermissions` answers them */
         async allPermissions(actor: User, listId: string): Promise<ApiDocumentRootWithoutDocuments[]> {
+            ensureUuid(listId, 'listId');
             const activities = await db.findMany({
                 where: { listId: listId },
                 include: withOwnPermissions(actor.id)
