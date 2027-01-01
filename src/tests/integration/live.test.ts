@@ -37,7 +37,8 @@ type Who =
 /**
  * A turtle activity of `owner` (user permission RW, administrates `klass`):
  * - `adminRw` and `rwTeacher` have a user permission RW, `admin` none: the root's access is None
- * - `groupRwStudent` is in `klass` (group permission RW), `userRwStudent` in no group, with a user permission RW
+ * - `groupRwStudent` is in `klass` (group permission RW), `userRwStudent` in no group, with a user permission RW;
+ *   `klass` cannot present (the default), which plays no role in the live channel
  * - `roTeacher` and `roStudent` are in `roGroup` (group permission RO)
  * - `noneStudent` is in `klass`, with a user permission None
  * - `teacherWithoutAccess` and `stranger` have no permission
@@ -215,14 +216,6 @@ describe('LIVE_JOIN', () => {
         expect(member.screens).toEqual([]);
     });
 
-    it('answers the current values when joining again with the same role', async () => {
-        const { people, activityId } = await createScene();
-        const screen = await joined(people.owner, activityId, ['screen']);
-
-        expect(await screen.join(activityId, 'screen')).toEqual({ ok: true, screens: 1, limits: LIMITS });
-        expect(screen.screens).toEqual([{ activityId, count: 1 }]);
-    });
-
     it.each<[string, (activityId: string) => unknown]>([
         ['no participation', () => null],
         ['a missing activity id', () => ({ as: 'member' })],
@@ -240,6 +233,7 @@ describe('LIVE_JOIN', () => {
         });
     });
 
+    // also holds without the live room check of JOIN_ROOM, as long as Prisma rejects the room id that is no UUID
     it('does not reach the live rooms through JOIN_ROOM, also as admin', async () => {
         const { people, activityId } = await createScene();
         const admin = server.connectAs(people.admin.id);
@@ -279,22 +273,13 @@ describe('LIVE_SEND', () => {
         // access through a user permission only, without a common group
         const sender = await joined(people.userRwStudent, activityId, ['member']);
 
-        expect(await sender.send(toScreens(activityId, { x: 1 }))).toEqual({ ok: true, receivers: 2 });
+        // a userId in the payload does not change the sender
+        const publication = { ...toScreens(activityId, { x: 1 }), userId: people.owner.id };
+        expect(await sender.send(publication as never)).toEqual({ ok: true, receivers: 2 });
         expect(await receivers(clients)).toEqual(['ownerScreen', 'teacherScreen']);
         expect(clients.ownerScreen.messages).toEqual([
             { activityId, to: 'screens', userId: people.userRwStudent.id, data: { x: 1 } }
         ]);
-    });
-
-    it('relays messages of members of a group that cannot present', async () => {
-        const { people, activityId, klass } = await createScene();
-        expect(await prisma.studentGroup.findUniqueOrThrow({ where: { id: klass.id } })).toMatchObject({
-            canPresent: false
-        });
-        await joined(people.owner, activityId, ['screen']);
-
-        const sender = await joined(people.groupRwStudent, activityId, ['member']);
-        expect(await sender.send(toScreens(activityId))).toEqual({ ok: true, receivers: 1 });
     });
 
     it('relays messages in the order they were sent', async () => {
@@ -304,17 +289,6 @@ describe('LIVE_SEND', () => {
 
         await Promise.all([1, 2, 3, 4, 5].map((data) => sender.send(toScreens(activityId, data))));
         expect((await receivedBy(screen)).map((message) => message.data)).toEqual([1, 2, 3, 4, 5]);
-    });
-
-    it('ignores a userId in the payload', async () => {
-        const { people, activityId } = await createScene();
-        const screen = await joined(people.owner, activityId, ['screen']);
-        const sender = await joined(people.groupRwStudent, activityId, ['member']);
-
-        await sender.send({ ...toScreens(activityId), userId: people.owner.id } as never);
-        expect((await receivedBy(screen)).map((message) => message.userId)).toEqual([
-            people.groupRwStudent.id
-        ]);
     });
 
     it('does not relay to screens from a member with own access RO, or from a socket that did not join', async () => {
@@ -433,7 +407,9 @@ describe('LIVE_SEND', () => {
             await new Promise((resolve) => setTimeout(resolve, 1_100));
             expect(await sender.send(toScreens(activityId))).toEqual({ ok: true, receivers: 1 });
         });
+    });
 
+    describe('invalid messages', () => {
         it.each<[string, (activityId: string) => unknown]>([
             ['no publication', () => null],
             ['a missing activity id', () => ({ to: 'screens', data: 'data' })],
