@@ -185,7 +185,7 @@ describe('PUT /users/:id', () => {
             .send({ data: { role, firstName: 'Renamed' } });
 
         expect(res.status).toBe(200);
-        const reload = { event: IoEvent.ACTION, message: 'nav-reload', to: [student.id] };
+        const reload = { event: IoEvent.ACTION, message: { type: 'nav-reload' }, to: [student.id] };
         expect(vi.mocked(notify).mock.calls.map(([notification]) => notification)).toEqual(
             reloads ? [reload] : []
         );

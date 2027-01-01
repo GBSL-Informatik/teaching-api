@@ -16,7 +16,7 @@ export const update: RequestHandler<{ id: string }, any, { data: DbUser }> = asy
     const { model, roleChanged } = await User.updateModel((req as any).user!, req.params.id, req.body.data);
     if (roleChanged) {
         // the sockets of the user keep the role they connected with, a reload connects them again
-        res.notifications = [{ event: IoEvent.ACTION, message: 'nav-reload', to: [model.id] }];
+        res.notifications = [{ event: IoEvent.ACTION, message: { type: 'nav-reload' }, to: [model.id] }];
     }
     res.status(200).json(model);
 };

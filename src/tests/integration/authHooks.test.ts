@@ -91,16 +91,20 @@ describe('better-auth /admin/set-user-password', () => {
     });
 });
 
-/** The users whose pages were told to reload */
+/** The users whose pages were told to reload, in the shape the frontend reads the action */
 const reloadedUserIds = () => {
     return vi
         .mocked(notify)
         .mock.calls.map(([notification]) => notification)
-        .filter((n) => n.event === IoEvent.ACTION && n.message === 'nav-reload')
-        .flatMap((n) => n.to);
+        .filter((n) => n.event === IoEvent.ACTION)
+        .map((n) => {
+            expect(n.message).toEqual({ type: 'nav-reload' });
+            return n.to;
+        })
+        .flat();
 };
 
-describe('better-auth role changes', () => {
+describe('better-auth reloads', () => {
     it('reloads the pages of a user whose role an admin sets', async () => {
         const { headers } = await signInAs(Role.ADMIN);
         const student = await createTestUser(Role.STUDENT);
@@ -130,5 +134,14 @@ describe('better-auth role changes', () => {
         await auth.api.adminUpdateUser({ body: { userId: student.id, data }, headers });
 
         expect(reloadedUserIds()).toEqual(reloads ? [student.id] : []);
+    });
+
+    it('reloads the pages of a banned user', async () => {
+        const { headers } = await signInAs(Role.ADMIN);
+        const student = await createTestUser(Role.STUDENT);
+
+        await auth.api.banUser({ body: { userId: student.id }, headers });
+
+        expect(reloadedUserIds()).toEqual([student.id]);
     });
 });

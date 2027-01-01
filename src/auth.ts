@@ -181,7 +181,7 @@ export const auth = betterAuth({
             // after hooks also run for rejected requests
             if (userId && changesRole(ctx) && !(ctx.context.returned instanceof APIError)) {
                 // the sockets of the user keep the role they connected with, a reload connects them again
-                notify({ event: IoEvent.ACTION, message: 'nav-reload', to: [userId] });
+                notify({ event: IoEvent.ACTION, message: { type: 'nav-reload' }, to: [userId] });
             }
             switch (ctx.path) {
                 case '/admin/set-role':
@@ -216,7 +216,7 @@ export const auth = betterAuth({
                                     record: user
                                 }
                             });
-                            notify({ event: IoEvent.ACTION, message: 'nav-reload', to: [user.id] });
+                            notify({ event: IoEvent.ACTION, message: { type: 'nav-reload' }, to: [user.id] });
                         }
                     }
                 default:
