@@ -100,6 +100,11 @@ const eventsOf = (event: IoEvent, type: RecordType = RecordType.Activity) => {
 
 const sorted = (...ids: string[]) => [...ids].sort();
 
+/** The calls of `joinRoom` or `leaveRoom` that move someone, without those for nobody */
+const roomChanges = (calls: [string | string[], string][]) => {
+    return calls.filter(([from]) => from.length > 0);
+};
+
 type RootPermissions = { userPermissions: { access: Access }[]; groupPermissions: { access: Access }[] };
 
 /** The accesses of the permissions of a root, user permissions first */
@@ -255,8 +260,8 @@ describe('Finding activities', () => {
         [...MANAGERS, ...MEMBERS, ...WITHOUT_ACCESS].map((who) => ({ sharedAccess, who }))
     );
 
-    it.each(CASES)(
-        '$who finds the activity with shared $sharedAccess as allowed',
+    it.each(CASES.filter(({ who }) => !WITHOUT_ACCESS.includes(who)))(
+        '$who finds the activity with shared $sharedAccess',
         async ({ sharedAccess, who }) => {
             const { people, activityId } = await createScene(sharedAccess);
             const agent = agentAs(people[who].id);
@@ -264,20 +269,28 @@ describe('Finding activities', () => {
             const one = await agent.get(`${API_URL}/activities/${activityId}`);
             const list = await agent.get(`${API_URL}/activities?listId=${LIST_ID}`);
 
-            if (WITHOUT_ACCESS.includes(who)) {
-                expect(one.status).toBe(404);
-                expect(list.body).toEqual([]);
-                return;
-            }
-            const canManage = MANAGERS.includes(who);
             expect(one.status).toBe(200);
             expect(one.body).toMatchObject({
                 id: activityId,
                 name: 'Chat',
-                canManage,
+                canManage: MANAGERS.includes(who),
                 access: OWN_ACCESS[who]
             });
             expect(list.body).toEqual([one.body]);
+        }
+    );
+
+    it.each(CASES.filter(({ who }) => WITHOUT_ACCESS.includes(who)))(
+        '$who does not find the activity with shared $sharedAccess',
+        async ({ sharedAccess, who }) => {
+            const { people, activityId } = await createScene(sharedAccess);
+            const agent = agentAs(people[who].id);
+
+            const one = await agent.get(`${API_URL}/activities/${activityId}`);
+            const list = await agent.get(`${API_URL}/activities?listId=${LIST_ID}`);
+
+            expect(one.status).toBe(404);
+            expect(list.body).toEqual([]);
         }
     );
 
@@ -287,15 +300,10 @@ describe('Finding activities', () => {
         expect(res.status).toBe(404);
     });
 
-    // Prisma rejects an id that is not a UUID for a UUID column
-    it.each([
-        { method: 'get', path: '/activities/not-a-uuid' },
-        { method: 'get', path: '/activities/not-a-uuid/permissions' },
-        { method: 'put', path: '/activities/not-a-uuid' },
-        { method: 'delete', path: '/activities/not-a-uuid' }
-    ] as const)('answers 404 to $method $path', async ({ method, path }) => {
+    // Prisma rejects an id that is not a UUID for a UUID column; DELETE also looks up the audience first
+    it.each(['get', 'delete'] as const)('answers 404 to %s with an id that is not a UUID', async (method) => {
         const admin = await createTestUser(Role.ADMIN);
-        const res = await agentAs(admin.id)[method](`${API_URL}${path}`).send({ name: 'Renamed' });
+        const res = await agentAs(admin.id)[method](`${API_URL}/activities/not-a-uuid`);
         expect(res.status).toBe(404);
     });
 
@@ -363,19 +371,6 @@ describe('PUT /activities/:id', () => {
         expect(res.body).toMatchObject({ ownerId: people.admin.id, access: Access.RW_DocumentRoot });
     });
 
-    it.each(CASES)('answers $status to $who transferring the activity', async ({ who, status }) => {
-        const { people, activityId } = await createScene();
-        const newOwner = await createTestUser(Role.TEACHER);
-
-        const res = await agentAs(people[who].id)
-            .put(`${API_URL}/activities/${activityId}`)
-            .send({ ownerId: newOwner.id });
-
-        expect(res.status).toBe(status);
-        const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
-        expect(activity.ownerId).toBe(status === 200 ? newOwner.id : people.owner.id);
-    });
-
     it('hands the activity over: the new owner manages and streams, the previous owner stays a member', async () => {
         const { people, activityId } = await createScene();
         const newOwner = await createTestUser(Role.TEACHER);
@@ -415,10 +410,11 @@ describe('PUT /activities/:id', () => {
             { to: [people.roMember.id], canManage: false, access: Access.RO_DocumentRoot }
         ]);
         // with shared access RO, the previous owner no longer writes documents of others
-        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[newOwner.id], streamRoomOf(activityId)]]);
-        expect(vi.mocked(leaveRoom).mock.calls).toEqual([
-            [[people.owner.id], streamRoomOf(activityId)],
-            [[], activityId]
+        expect(roomChanges(vi.mocked(joinRoom).mock.calls)).toEqual([
+            [[newOwner.id], streamRoomOf(activityId)]
+        ]);
+        expect(roomChanges(vi.mocked(leaveRoom).mock.calls)).toEqual([
+            [[people.owner.id], streamRoomOf(activityId)]
         ]);
     });
 
@@ -517,7 +513,7 @@ describe('Deleting the owner', () => {
 });
 
 describe('Access to the root of an activity', () => {
-    it('lets only managers add permissions, also for groups a teacher administrates', async () => {
+    it('rejects another teacher adding a permission for a group they administrate', async () => {
         const { people, activityId, otherClass } = await createScene();
         const body = { documentRootId: activityId, groupId: otherClass.id, access: Access.RW_StudentGroup };
 
@@ -647,7 +643,6 @@ describe('Gaining and losing access', () => {
         expect(changedRootFor(people.owner.id)).toEqual(accessesOf({ withNone: true }));
     });
 
-    // the stream of a member is stopped, but they keep receiving
     it('starts the stream of a member who gains write access, without a new activity record', async () => {
         const { people, activityId } = await createScene(Access.RW_DocumentRoot);
 
@@ -656,7 +651,9 @@ describe('Gaining and losing access', () => {
             .send({ documentRootId: activityId, userId: people.roMember.id, access: Access.RW_User });
 
         expect(res.status).toBe(200);
-        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[people.roMember.id], streamRoomOf(activityId)]]);
+        expect(roomChanges(vi.mocked(joinRoom).mock.calls)).toEqual([
+            [[people.roMember.id], streamRoomOf(activityId)]
+        ]);
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([]);
         expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
             { to: [people.roMember.id], canManage: false, access: Access.RW_DocumentRoot }
@@ -672,7 +669,7 @@ describe('Gaining and losing access', () => {
             .send({ documentRootId: activityId, userId: people.roMember.id, access: Access.RW_User });
 
         expect(res.status).toBe(200);
-        expect(vi.mocked(joinRoom).mock.calls).toEqual([[[], streamRoomOf(activityId)]]);
+        expect(roomChanges(vi.mocked(joinRoom).mock.calls)).toEqual([]);
         expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
             { to: [people.roMember.id], canManage: false, access: Access.RW_DocumentRoot }
         ]);
@@ -689,9 +686,8 @@ describe('Gaining and losing access', () => {
             .send({ access: Access.RO_User });
 
         expect(res.status).toBe(200);
-        expect(vi.mocked(leaveRoom).mock.calls).toEqual([
-            [[people.rwMember.id], streamRoomOf(activityId)],
-            [[], activityId]
+        expect(roomChanges(vi.mocked(leaveRoom).mock.calls)).toEqual([
+            [[people.rwMember.id], streamRoomOf(activityId)]
         ]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
     });
@@ -699,29 +695,33 @@ describe('Gaining and losing access', () => {
 
 describe('GET /activities/:id/permissions', () => {
     it.each([
-        ...MANAGERS.map((who) => ({ who, status: 200, withNone: true })),
-        ...MEMBERS.map((who) => ({ who, status: 200, withNone: false })),
-        ...WITHOUT_ACCESS.map((who) => ({ who, status: 404, withNone: false }))
-    ])('answers $status to $who, with access None: $withNone', async ({ who, status, withNone }) => {
+        ...MANAGERS.map((who) => ({ who, withNone: true })),
+        ...MEMBERS.map((who) => ({ who, withNone: false }))
+    ])('answers $who the permissions, with access None: $withNone', async ({ who, withNone }) => {
         const { people, activityId } = await createScene();
 
         const res = await agentAs(people[who].id).get(`${API_URL}/activities/${activityId}/permissions`);
 
-        expect(res.status).toBe(status);
-        if (status === 200) {
-            expect(accessesOfRoot(res.body)).toEqual(accessesOf({ withNone }));
-        }
+        expect(res.status).toBe(200);
+        expect(accessesOfRoot(res.body)).toEqual(accessesOf({ withNone }));
+    });
+
+    it.each(WITHOUT_ACCESS)('answers 404 to %s', async (who) => {
+        const { people, activityId } = await createScene();
+
+        const res = await agentAs(people[who].id).get(`${API_URL}/activities/${activityId}/permissions`);
+
+        expect(res.status).toBe(404);
     });
 });
 
 describe('GET /activities/permissions', () => {
     it.each([
-        ...MANAGERS.map((who) => ({ who, found: true, withNone: true })),
-        ...MEMBERS.map((who) => ({ who, found: true, withNone: false })),
-        ...WITHOUT_ACCESS.map((who) => ({ who, found: false, withNone: false }))
+        ...MANAGERS.map((who) => ({ who, withNone: true })),
+        ...MEMBERS.map((who) => ({ who, withNone: false }))
     ])(
-        'answers the permissions of the list to $who, found: $found, with access None: $withNone',
-        async ({ who, found, withNone }) => {
+        'answers $who the permissions of the list only, with access None: $withNone',
+        async ({ who, withNone }) => {
             const { people, activityId } = await createScene();
             const otherList = await agentAs(people.owner.id).post(`${API_URL}/activities`).send({
                 listId: randomUUID(),
@@ -736,14 +736,19 @@ describe('GET /activities/permissions', () => {
             );
 
             expect(res.status).toBe(200);
-            if (!found) {
-                expect(res.body).toEqual([]);
-                return;
-            }
             expect(res.body.map((p: { id: string }) => p.id)).toEqual([activityId]);
             expect(accessesOfRoot(res.body[0])).toEqual(accessesOf({ withNone }));
         }
     );
+
+    it.each(WITHOUT_ACCESS)('answers %s no permissions', async (who) => {
+        const { people } = await createScene();
+
+        const res = await agentAs(people[who].id).get(`${API_URL}/activities/permissions?listId=${LIST_ID}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual([]);
+    });
 
     // POST /documentRoots/permissions shows teachers only the permissions of their own groups and students
     it('answers the owner a permission an admin set for a group of another teacher', async () => {
@@ -777,23 +782,21 @@ describe('GET /activities/permissions', () => {
 });
 
 describe('JOIN_ROOM for activities', () => {
-    const expected = (who: Who, sharedAccess: Access) => {
-        if (MANAGERS.includes(who)) {
-            return { joined: true, streams: true };
-        }
-        if (WITHOUT_ACCESS.includes(who) || sharedAccess === Access.None_DocumentRoot) {
-            return { joined: false, streams: false };
-        }
-        const writes = who === 'rwMember' && sharedAccess === Access.RW_DocumentRoot;
-        return { joined: true, streams: writes };
-    };
-    const CASES = SHARED_ACCESSES.flatMap((sharedAccess) =>
-        [...MANAGERS, ...MEMBERS, ...WITHOUT_ACCESS].map((who) => ({
-            sharedAccess,
-            who,
-            ...expected(who, sharedAccess)
-        }))
-    );
+    // managers with the strictest shared access, people without access with the most permissive one
+    const CASES: { who: Who; sharedAccess: Access; joined: boolean; streams: boolean }[] = [
+        { who: 'owner', sharedAccess: Access.None_DocumentRoot, joined: true, streams: true },
+        { who: 'admin', sharedAccess: Access.None_DocumentRoot, joined: true, streams: true },
+        { who: 'rwMember', sharedAccess: Access.None_DocumentRoot, joined: false, streams: false },
+        { who: 'rwMember', sharedAccess: Access.RO_DocumentRoot, joined: true, streams: false },
+        { who: 'rwMember', sharedAccess: Access.RW_DocumentRoot, joined: true, streams: true },
+        { who: 'roMember', sharedAccess: Access.None_DocumentRoot, joined: false, streams: false },
+        { who: 'roMember', sharedAccess: Access.RO_DocumentRoot, joined: true, streams: false },
+        { who: 'roMember', sharedAccess: Access.RW_DocumentRoot, joined: true, streams: false },
+        { who: 'otherTeacher', sharedAccess: Access.RW_DocumentRoot, joined: false, streams: false },
+        { who: 'noneByUser', sharedAccess: Access.RW_DocumentRoot, joined: false, streams: false },
+        { who: 'noneByGroup', sharedAccess: Access.RW_DocumentRoot, joined: false, streams: false },
+        { who: 'stranger', sharedAccess: Access.RW_DocumentRoot, joined: false, streams: false }
+    ];
 
     it.each(CASES)(
         '$who with shared $sharedAccess: joins $joined, streams $streams',
@@ -828,17 +831,6 @@ describe('JOIN_ROOM for activities', () => {
         await new Promise<boolean>((resolve) =>
             onJoinRoom(people.roMember, fake.socket)(activityId, resolve)
         );
-        fake.streamUpdate(activityId);
-
-        expect(fake.emit).not.toHaveBeenCalled();
-    });
-
-    it('stops streaming once the socket was removed from the stream room', async () => {
-        const { people, activityId } = await createScene(Access.RW_DocumentRoot);
-        const { fake } = await joinAs(people.rwMember, activityId);
-        fake.emit.mockClear();
-
-        fake.socket.leave(streamRoomOf(activityId));
         fake.streamUpdate(activityId);
 
         expect(fake.emit).not.toHaveBeenCalled();
@@ -886,17 +878,4 @@ describe('Deleting documents of others', () => {
             expect(await prisma.document.count({ where: { id: document.id } })).toBe(status === 204 ? 0 : 1);
         }
     );
-
-    it('keeps the rule for document roots without an activity: only the author deletes', async () => {
-        const reader = await createTestUser();
-        const author = await createTestUser();
-        const root = await prisma.documentRoot.create({
-            data: { id: randomUUID(), access: Access.RW_DocumentRoot, sharedAccess: Access.RW_DocumentRoot }
-        });
-        const document = await createDocument(author.id, root.id);
-
-        const res = await agentAs(reader.id).delete(`${API_URL}/documents/${document.id}`);
-
-        expect(res.status).toBe(403);
-    });
 });

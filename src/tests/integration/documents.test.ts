@@ -197,6 +197,24 @@ describe('Documents (integration)', () => {
     });
 });
 
+describe('Deleting documents', () => {
+    it('lets only the author delete, also with write access to documents of others', async () => {
+        const reader = await createTestUser();
+        const author = await createTestUser();
+        const root = await prisma.documentRoot.create({
+            data: { id: randomUUID(), access: Access.RW_DocumentRoot, sharedAccess: Access.RW_DocumentRoot }
+        });
+        const document = await prisma.document.create({
+            data: { authorId: author.id, documentRootId: root.id, type: 'text', data: {} }
+        });
+
+        const res = await agentAs(reader.id).delete(`${API_URL}/documents/${document.id}`);
+
+        expect(res.status).toBe(403);
+        expect(await prisma.document.count({ where: { id: document.id } })).toBe(1);
+    });
+});
+
 describe('Document constraint updates', () => {
     const createFixture = async (constraints: UniquenessConstraints = {}) => {
         const owner = await createTestUser();
