@@ -25,23 +25,30 @@ const ensureAccessOrThrow = async (actor: User, userId: string) => {
 
 function RootUserPermission(db: PrismaClient['rootUserPermission']) {
     return Object.assign(db, {
+        /** Creates the permission of the user, or changes the access of the one they already have. */
         async createModel(
             actor: User,
             documentRootId: string,
             userId: string,
             access: Access
-        ): Promise<AccessChange<DbRootUserPermission>> {
+        ): Promise<AccessChange<DbRootUserPermission> & { isNew: boolean }> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
             if (actor.role === Role.TEACHER) {
                 await ensureAccessOrThrow(actor, userId);
             }
-            return DocumentRoot.changeAccess(actor, documentRootId, () =>
-                db.create({
-                    data: { documentRootId: documentRootId, userId: userId, access: asUserAccess(access) }
+
+            const key = { documentRootId_userId: { documentRootId: documentRootId, userId: userId } };
+            const existing = await db.findUnique({ where: key });
+            const change = await DocumentRoot.changeAccess(actor, documentRootId, () =>
+                db.upsert({
+                    where: key,
+                    create: { documentRootId: documentRootId, userId: userId, access: asUserAccess(access) },
+                    update: { access: asUserAccess(access) }
                 })
             );
+            return { ...change, isNew: !existing };
         },
 
         async updateModel(

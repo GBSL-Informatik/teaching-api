@@ -17,7 +17,7 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, userId or access');
     }
 
-    const { model, activityChange } = await RootUserPermission.createModel(
+    const { model, activityChange, isNew } = await RootUserPermission.createModel(
         req.user!,
         documentRootId,
         userId,
@@ -27,7 +27,7 @@ export const create: RequestHandler<
 
     res.notifications = [
         {
-            event: IoEvent.NEW_RECORD,
+            event: isNew ? IoEvent.NEW_RECORD : IoEvent.CHANGED_RECORD,
             message: { type: RecordType.UserPermission, record: model },
             to: [model.userId, IoRoom.ADMIN]
         },

@@ -40,12 +40,13 @@ const ensureAccessOrThrow = async (actor: User, groupId: string) => {
 
 function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
     return Object.assign(db, {
+        /** Creates the permission of the group, or changes the access of the one it already has. */
         async createModel(
             actor: User,
             documentRootId: string,
             studentGroupId: string,
             access: Access
-        ): Promise<AccessChange<CompleteApiGroupPermission>> {
+        ): Promise<AccessChange<CompleteApiGroupPermission> & { isNew: boolean }> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -53,16 +54,26 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, studentGroupId);
             }
 
-            return DocumentRoot.changeAccess(actor, documentRootId, async () => {
-                const result = await db.create({
-                    data: {
+            const key = {
+                documentRootId_studentGroupId: {
+                    documentRootId: documentRootId,
+                    studentGroupId: studentGroupId
+                }
+            };
+            const existing = await db.findUnique({ where: key });
+            const change = await DocumentRoot.changeAccess(actor, documentRootId, async () => {
+                const result = await db.upsert({
+                    where: key,
+                    create: {
                         documentRootId: documentRootId,
                         studentGroupId: studentGroupId,
                         access: asGroupAccess(access)
-                    }
+                    },
+                    update: { access: asGroupAccess(access) }
                 });
                 return asCompleteApiRecord(result);
             });
+            return { ...change, isNew: !existing };
         },
 
         async updateModel(

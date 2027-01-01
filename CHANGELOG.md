@@ -1,4 +1,26 @@
 # Changelog
+## 01.01.2027 https://github.com/GBSL-Informatik/teaching-api/pull/88
+
+A user or a group has at most one permission per document root: the migrations `20270101120000_unique_root_user_permissions` and `20270101130000_unique_root_group_permissions` add unique constraints on `root_user_permissions (document_root_id, user_id)` and `root_group_permissions (document_root_id, student_group_id)`, and fail while duplicates exist. `POST /permissions/user` and `POST /permissions/group` for a user or group that already has a permission on the root now change that permission.
+
+Before running `prisma migrate deploy`, check for duplicates (no rows: nothing to do):
+
+```sql
+SELECT 'user' AS kind, document_root_id, user_id AS subject_id, count(*) AS permissions,
+    array_agg(access ORDER BY access DESC) AS accesses
+FROM root_user_permissions
+GROUP BY document_root_id, user_id
+HAVING count(*) > 1
+UNION ALL
+SELECT 'group', document_root_id, student_group_id, count(*),
+    array_agg(access ORDER BY access DESC)
+FROM root_group_permissions
+GROUP BY document_root_id, student_group_id
+HAVING count(*) > 1;
+```
+
+If there are any, create a backup and delete all but one permission per user or group and root: keep the one with the highest access (the first of `accesses`, the same rule as the views), so that nobody's access changes.
+
 ## 24.12.2026 https://github.com/GBSL-Informatik/teaching-api/pull/78
 
 Documents of others are only readable or writable with the stricter of the own access and `shared_access` (`None` < `RO` < `RW`), in the REST endpoints, the view `view__all_document_user_permissions` (migrated automatically) and the socket events.

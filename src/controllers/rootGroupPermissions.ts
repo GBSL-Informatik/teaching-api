@@ -16,7 +16,7 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, groupId or access');
     }
 
-    const { model, activityChange } = await RootGroupPermission.createModel(
+    const { model, activityChange, isNew } = await RootGroupPermission.createModel(
         req.user!,
         documentRootId,
         groupId,
@@ -26,7 +26,7 @@ export const create: RequestHandler<
 
     res.notifications = [
         {
-            event: IoEvent.NEW_RECORD,
+            event: isNew ? IoEvent.NEW_RECORD : IoEvent.CHANGED_RECORD,
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
         },
