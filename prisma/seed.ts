@@ -125,6 +125,7 @@ async function createPasswordLogins() {
         console.log('SEED_USER_PASSWORD is not set: the users have no email/password login');
         return;
     }
+    // better-auth's default hash, as `auth.ts` sets no own `password.hash`; `setUserPassword` needs a session
     const password = await hashPassword(SEED_USER_PASSWORD);
     const users = await prisma.user.findMany({
         where: { email: { in: seedUsers.map((user) => user.email.toLowerCase()) } }
