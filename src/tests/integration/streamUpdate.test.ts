@@ -47,6 +47,7 @@ describe('STREAM_UPDATE to a group', () => {
         expect(fake.emit).not.toHaveBeenCalled();
     });
 
+    // the dynamic room listener relays through the same function
     it('drops deeply nested data instead of exceeding the call stack', async () => {
         const student = await createStreamableGroup(groupId);
         const fake = createFakeSocket();
@@ -66,14 +67,5 @@ describe('STREAM_UPDATE to a dynamic room', () => {
 
         fake.streamAnything(payload);
         expect(fake.emit).not.toHaveBeenCalled();
-    });
-
-    it('drops deeply nested data instead of exceeding the call stack', () => {
-        const fake = createFakeSocket();
-        fake.emit.mockImplementation(serializeLikeSocketIo);
-        startDynamicRoomStream(fake.socket, roomId, true);
-
-        fake.streamAnything({ id: randomUUID(), data: deeplyNested(), roomId });
-        expect(fake.emit).not.toHaveReturned();
     });
 });

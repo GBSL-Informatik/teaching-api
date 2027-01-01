@@ -15,9 +15,6 @@ const onLeaveRoom: (
         if (typeof callback !== 'function') {
             return;
         }
-        if (typeof roomId !== 'string') {
-            return callback(false);
-        }
         const canLeave = await canLeaveRoom(user, roomId).catch((error) => {
             Logger.error(`Error checking membership of room ${roomId}: ${error}`);
             return false;
