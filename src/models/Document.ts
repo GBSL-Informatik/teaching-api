@@ -312,14 +312,13 @@ function Document(db: PrismaClient['document']) {
         },
 
         async deleteModel(actor: User, id: string) {
-            // first check if activities are attached to the document root of the document to be deleted.
-            // If so, only allow deletion if the actor can manage the activity.
+            // managers of an activity delete every document in it
             const activity = await prisma.activity.findFirst({
                 where: { documentRoot: { documents: { some: { id } } } }
             });
             const managesActivity = !!activity && canManageActivity(actor, activity);
             if (!managesActivity) {
-                // if ther's no activity, ensure the actor can delete the document
+                // the author with RW access, and in an activity everyone who may write documents of others
                 await this._ensureCanDelete(actor, id, !!activity);
             }
 
