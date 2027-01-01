@@ -1,5 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
+import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
 import RootGroupPermission from '../models/RootGroupPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
@@ -15,40 +16,55 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, groupId or access');
     }
 
-    const model = await RootGroupPermission.createModel((req as any).user!, documentRootId, groupId, access);
+    const { model, activityChange } = await RootGroupPermission.createModel(
+        req.user!,
+        documentRootId,
+        groupId,
+        access
+    );
+    updateActivitySockets(activityChange);
 
     res.notifications = [
         {
             event: IoEvent.NEW_RECORD,
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
-        }
+        },
+        ...activityAccessNotifications(activityChange)
     ];
     res.status(200).json(model);
 };
 
 export const update: RequestHandler<{ id: string }, any, { access: Access }> = async (req, res, next) => {
-    const model = await RootGroupPermission.updateModel((req as any).user!, req.params.id, req.body.access);
+    const { model, activityChange } = await RootGroupPermission.updateModel(
+        req.user!,
+        req.params.id,
+        req.body.access
+    );
+    updateActivitySockets(activityChange);
 
     res.notifications = [
         {
             event: IoEvent.CHANGED_RECORD,
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
-        }
+        },
+        ...activityAccessNotifications(activityChange)
     ];
     res.status(200).send(model);
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
-    const model = await RootGroupPermission.deleteModel((req as any).user!, req.params.id);
+    const { model, activityChange } = await RootGroupPermission.deleteModel(req.user!, req.params.id);
+    updateActivitySockets(activityChange);
 
     res.notifications = [
         {
             event: IoEvent.DELETED_RECORD,
             message: { type: RecordType.GroupPermission, id: model.id },
             to: model.groupId
-        }
+        },
+        ...activityAccessNotifications(activityChange)
     ];
     res.json(model);
 };

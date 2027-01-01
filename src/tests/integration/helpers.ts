@@ -40,15 +40,17 @@ export const createFakeSocket = () => {
     const streamListeners = new Set<StreamListener>();
     const emit = vi.fn();
     const except = vi.fn((_socketId: string) => ({ emit }));
+    const rooms = new Set<string>([id]);
     const mocks = {
-        join: vi.fn(),
-        leave: vi.fn(),
+        join: vi.fn((room: string | string[]) => [room].flat().forEach((r) => rooms.add(r))),
+        leave: vi.fn((room: string) => rooms.delete(room)),
         to: vi.fn((_rooms: string | string[]) => ({ except })),
         except,
         emit
     };
     const socket = {
         id,
+        rooms,
         ...mocks,
         on: (event: string, listener: StreamListener) => {
             if (event === IoClientEvent.STREAM_UPDATE) {
