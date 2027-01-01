@@ -164,6 +164,8 @@ export interface LiveSendResult {
 
 export interface LiveMessage<T = unknown> {
     activityId: string;
+    /** the addressed role, as checked by the server */
+    to: LivePublication['to'];
     /** the sender, set by the server from the socket's session, never taken from the payload */
     userId: string;
     data: T;

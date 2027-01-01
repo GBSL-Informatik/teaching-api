@@ -71,7 +71,8 @@ const relay = (
         // `to([])` would address every socket
         return 0;
     }
-    const message: LiveMessage = { activityId: activityId, userId: sender.id, data: data };
+    // `to` was checked against the roles of the socket: it tells a client with both roles who sent the message
+    const message: LiveMessage = { activityId: activityId, to: to, userId: sender.id, data: data };
     socket.nsp.to(receiverIds).emit(IoEvent.LIVE_MESSAGE, message);
     return receiverIds.length;
 };

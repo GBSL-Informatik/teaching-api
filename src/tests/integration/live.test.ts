@@ -282,7 +282,7 @@ describe('LIVE_SEND', () => {
         expect(await sender.send(toScreens(activityId, { x: 1 }))).toEqual({ ok: true, receivers: 2 });
         expect(await receivers(clients)).toEqual(['ownerScreen', 'teacherScreen']);
         expect(clients.ownerScreen.messages).toEqual([
-            { activityId, userId: people.userRwStudent.id, data: { x: 1 } }
+            { activityId, to: 'screens', userId: people.userRwStudent.id, data: { x: 1 } }
         ]);
     });
 
@@ -342,7 +342,9 @@ describe('LIVE_SEND', () => {
 
         expect(await screen.send(toMembers(activityId))).toEqual({ ok: true, receivers: 3 });
         expect(await receivers(clients)).toEqual(['groupRw', 'userRw', 'ro']);
-        expect(clients.ro.messages).toEqual([{ activityId, userId: people.owner.id, data: 'data' }]);
+        expect(clients.ro.messages).toEqual([
+            { activityId, to: 'members', userId: people.owner.id, data: 'data' }
+        ]);
 
         clients.groupRw.messages.length = 0;
         clients.userRw.messages.length = 0;
