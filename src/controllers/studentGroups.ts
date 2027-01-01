@@ -1,6 +1,7 @@
 import { JsonObject } from '@prisma/client/runtime/client';
 import { RequestHandler } from 'express';
 import { StudentGroup as DbStudentGroup } from '../../prisma/generated/client.js';
+import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
 import StudentGroup from '../models/StudentGroup.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 
@@ -58,7 +59,13 @@ export const setAdminRole: RequestHandler<{ id: string; userId: string }, any, {
 };
 
 export const addUser: RequestHandler<{ id: string; userId: string }, any, any> = async (req, res, next) => {
-    const model = await StudentGroup.addUser((req as any).user!, req.params.id, req.params.userId);
+    const { model, activityChanges } = await StudentGroup.addUser(
+        (req as any).user!,
+        req.params.id,
+        req.params.userId
+    );
+    activityChanges.forEach(updateActivitySockets);
+
     res.notifications = [
         {
             event: IoEvent.CHANGED_RECORD,
@@ -75,7 +82,8 @@ export const addUser: RequestHandler<{ id: string; userId: string }, any, any> =
                 record: model
             },
             to: [req.params.userId] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
-        }
+        },
+        ...activityChanges.flatMap(activityAccessNotifications)
     ];
     res.status(200).json(model);
 };
@@ -85,7 +93,13 @@ export const removeUser: RequestHandler<{ id: string; userId: string }, any, any
     res,
     next
 ) => {
-    const model = await StudentGroup.removeUser((req as any).user!, req.params.id, req.params.userId);
+    const { model, activityChanges } = await StudentGroup.removeUser(
+        (req as any).user!,
+        req.params.id,
+        req.params.userId
+    );
+    activityChanges.forEach(updateActivitySockets);
+
     res.notifications = [
         {
             event: IoEvent.CHANGED_RECORD,
@@ -102,7 +116,8 @@ export const removeUser: RequestHandler<{ id: string; userId: string }, any, any
                 id: model.id
             },
             to: [req.params.userId] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
-        }
+        },
+        ...activityChanges.flatMap(activityAccessNotifications)
     ];
     res.status(200).json(model);
 };
@@ -113,7 +128,12 @@ export const all: RequestHandler = async (req, res, next) => {
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
-    const group = await StudentGroup.deleteModel((req as any).user!, req.params.id);
+    const { model: group, activityChanges } = await StudentGroup.deleteModel(
+        (req as any).user!,
+        req.params.id
+    );
+    activityChanges.forEach(updateActivitySockets);
+
     res.notifications = [
         {
             event: IoEvent.DELETED_RECORD,
@@ -122,7 +142,8 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
                 id: group.id
             },
             to: [group.id] // overlappings are handled by socket.io: https://socket.io/docs/v3/rooms/#joining-and-leaving
-        }
+        },
+        ...activityChanges.flatMap(activityAccessNotifications)
     ];
     res.json(group);
 };

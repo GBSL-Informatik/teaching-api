@@ -85,6 +85,12 @@ export interface AccessChange<T> {
     activityChange: ActivityAudienceChange | null;
 }
 
+export interface GroupAccessChange<T> {
+    model: T;
+    /** the activities whose audience or writers changed */
+    activityChanges: ActivityAudienceChange[];
+}
+
 export type AccessCheckableDocumentRoot = DbDocumentRoot & {
     rootGroupPermissions: RootGroupPermission[];
     rootUserPermissions: RootUserPermission[];
@@ -195,6 +201,16 @@ const compareAccesses = (
         gainedWriterIds: [...after.writerIds].filter((userId) => !before.writerIds.has(userId)),
         lostWriterIds: [...before.writerIds].filter((userId) => !after.writerIds.has(userId))
     };
+};
+
+const isChanged = (change: ActivityAudienceChange): boolean => {
+    return [
+        change.gainedIds,
+        change.lostIds,
+        change.changedIds,
+        change.gainedWriterIds,
+        change.lostWriterIds
+    ].some((userIds) => userIds.length > 0);
 };
 
 const { ADMIN_USER_GROUP_ID } = process.env;
@@ -364,21 +380,29 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
 
             const before = await this._findActivityAccesses(activity);
             const model = await write();
-            // the write may change the owner, and with it the managers
-            const changed = await prisma.activity.findUniqueOrThrow({ where: { id: id } });
-            const after = await this._findActivityAccesses(changed);
-            const documentRoot = await db.findUniqueOrThrow({
-                where: { id: id },
-                include: { rootGroupPermissions: true, rootUserPermissions: true }
-            });
-
-            return {
-                model: model,
-                activityChange: {
-                    ...compareAccesses(changed, before, after),
-                    documentRoot: prepareDocumentRoot(documentRoot)
+            return { model: model, activityChange: await this._activityChangeSince(id, before) };
+        },
+        /**
+         * Runs `write`, which changes who is in the student groups, and tells how the audience of the activities
+         * with a permission for one of these groups changed. The caller checks that the actor may change the groups.
+         */
+        async changeGroupMembers<T>(
+            groupIds: string[],
+            write: () => Promise<T>
+        ): Promise<GroupAccessChange<T>> {
+            const activities = await prisma.activity.findMany({
+                where: {
+                    documentRoot: { rootGroupPermissions: { some: { studentGroupId: { in: groupIds } } } }
                 }
-            };
+            });
+            const before = await Promise.all(
+                activities.map((activity) => this._findActivityAccesses(activity))
+            );
+            const model = await write();
+            const changes = await Promise.all(
+                activities.map((activity, index) => this._activityChangeSince(activity.id, before[index]))
+            );
+            return { model: model, activityChanges: changes.filter(isChanged) };
         },
         async findActivityAudience(activity: Activity): Promise<ActivityAudience> {
             return (await this._findActivityAccesses(activity)).audience;
@@ -519,6 +543,19 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
                 ...documentRoot.rootUserPermissions.map((p) => p.userId),
                 ...documentRoot.rootGroupPermissions.flatMap((p) => p.studentGroup.users.map((u) => u.userId))
             ];
+        },
+        async _activityChangeSince(id: string, before: ActivityAccesses): Promise<ActivityAudienceChange> {
+            // the write may change the owner, and with it the managers
+            const changed = await prisma.activity.findUniqueOrThrow({ where: { id: id } });
+            const after = await this._findActivityAccesses(changed);
+            const documentRoot = await db.findUniqueOrThrow({
+                where: { id: id },
+                include: { rootGroupPermissions: true, rootUserPermissions: true }
+            });
+            return {
+                ...compareAccesses(changed, before, after),
+                documentRoot: prepareDocumentRoot(documentRoot)
+            };
         },
         async _findActivityAccesses(activity: Activity): Promise<ActivityAccesses> {
             const documentRoot = await db.findUnique({
