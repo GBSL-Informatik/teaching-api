@@ -7,6 +7,7 @@ import {
 import { asGroupAccess } from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
+import DocumentRoot, { AccessChange } from './DocumentRoot.js';
 import { hasElevatedAccess, Role } from './User.js';
 
 // TODO: Consider checking existence of documentRoot / studentGroup to provide better error messages / exceptions.
@@ -39,12 +40,13 @@ const ensureAccessOrThrow = async (actor: User, groupId: string) => {
 
 function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
     return Object.assign(db, {
+        /** Creates the permission of the group, or changes the access of the one it already has. */
         async createModel(
             actor: User,
             documentRootId: string,
             studentGroupId: string,
             access: Access
-        ): Promise<CompleteApiGroupPermission> {
+        ): Promise<AccessChange<CompleteApiGroupPermission> & { isNew: boolean }> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -52,17 +54,33 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, studentGroupId);
             }
 
-            const result = await db.create({
-                data: {
+            const key = {
+                documentRootId_studentGroupId: {
                     documentRootId: documentRootId,
-                    studentGroupId: studentGroupId,
-                    access: asGroupAccess(access)
+                    studentGroupId: studentGroupId
                 }
+            };
+            const existing = await db.findUnique({ where: key });
+            const change = await DocumentRoot.changeAccess(actor, documentRootId, async () => {
+                const result = await db.upsert({
+                    where: key,
+                    create: {
+                        documentRootId: documentRootId,
+                        studentGroupId: studentGroupId,
+                        access: asGroupAccess(access)
+                    },
+                    update: { access: asGroupAccess(access) }
+                });
+                return asCompleteApiRecord(result);
             });
-            return asCompleteApiRecord(result);
+            return { ...change, isNew: !existing };
         },
 
-        async updateModel(actor: User, id: string, access: Access): Promise<CompleteApiGroupPermission> {
+        async updateModel(
+            actor: User,
+            id: string,
+            access: Access
+        ): Promise<AccessChange<CompleteApiGroupPermission>> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -74,11 +92,16 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, record.studentGroupId);
             }
 
-            const result = await db.update({ where: { id: id }, data: { access: asGroupAccess(access) } });
-            return asCompleteApiRecord(result);
+            return DocumentRoot.changeAccess(actor, record.documentRootId, async () => {
+                const result = await db.update({
+                    where: { id: id },
+                    data: { access: asGroupAccess(access) }
+                });
+                return asCompleteApiRecord(result);
+            });
         },
 
-        async deleteModel(actor: User, id: string): Promise<CompleteApiGroupPermission> {
+        async deleteModel(actor: User, id: string): Promise<AccessChange<CompleteApiGroupPermission>> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
             }
@@ -90,8 +113,10 @@ function RootGroupPermission(db: PrismaClient['rootGroupPermission']) {
                 await ensureAccessOrThrow(actor, record.studentGroupId);
             }
 
-            const result = await db.delete({ where: { id: id } });
-            return asCompleteApiRecord(result);
+            return DocumentRoot.changeAccess(actor, record.documentRootId, async () => {
+                const result = await db.delete({ where: { id: id } });
+                return asCompleteApiRecord(result);
+            });
         }
     });
 }

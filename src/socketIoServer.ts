@@ -27,7 +27,29 @@ export const getIo = () => {
     return _io;
 };
 
+/** Adds the sockets in the socket rooms `from` (e.g. user ids) to the socket room `roomId`. */
+export const joinRoom = (from: string[], roomId: string) => {
+    if (from.length === 0) {
+        // `in([])` would address every socket
+        return;
+    }
+    getIo().in(from).socketsJoin(roomId);
+};
+
+/** Removes the sockets in the socket rooms `from` (e.g. user ids) from the socket room `roomId`. */
+export const leaveRoom = (from: string | string[], roomId: string) => {
+    if (from.length === 0) {
+        // `in([])` would address every socket
+        return;
+    }
+    getIo().in(from).socketsLeave(roomId);
+};
+
 export const notify = (notification: Notification, sid?: string) => {
+    if (notification.to.length === 0) {
+        // `to([])` would address every socket
+        return;
+    }
     const io = getIo();
     const except: string[] = [];
     /** ignore this socket */

@@ -1,6 +1,12 @@
 import { type JsonObject } from '@prisma/client/runtime/client';
 import { Access, Document as DbDocument, Prisma, PrismaClient, User } from '../../prisma/generated/client.js';
-import { accessToOthers, highestAccess, NoneAccess, RWAccess } from '../helpers/accessPolicy.js';
+import {
+    accessToOthers,
+    canManageActivity,
+    NoneAccess,
+    ownAccess,
+    RWAccess
+} from '../helpers/accessPolicy.js';
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import Logger from '../utils/logger.js';
@@ -23,17 +29,11 @@ export interface UniquenessConstraints {
 }
 
 const extractPermission = (actorId: string, document: AccessCheckableDocument): Access => {
-    const ownAccess = highestAccess(
-        new Set([
-            document.documentRoot.access,
-            ...document.documentRoot.rootGroupPermissions.map((p) => p.access),
-            ...document.documentRoot.rootUserPermissions.map((p) => p.access)
-        ])
-    );
+    const access = ownAccess(document.documentRoot);
     if (document.authorId === actorId) {
-        return ownAccess;
+        return access;
     }
-    return accessToOthers(ownAccess, document.documentRoot.sharedAccess);
+    return accessToOthers(access, document.documentRoot.sharedAccess);
 };
 
 export const cleanupDocument = (doc: ApiDocument) => {
@@ -57,7 +57,7 @@ export const prepareDocument = (actorId: string, document: AccessCheckableDocume
         return null;
     }
     const permission = extractPermission(actorId, document);
-    // not even author and timestamps of others' documents without access, see #77
+    // not even author and timestamps of others' documents without access
     if (document.authorId !== actorId && NoneAccess.has(permission)) {
         return null;
     }
@@ -312,16 +312,14 @@ function Document(db: PrismaClient['document']) {
         },
 
         async deleteModel(actor: User, id: string) {
-            const record = await this.findModel(actor, id);
-            if (!record) {
-                throw new HTTP404Error('Document not found');
-            }
-            /**
-             * models can be deleted when the actor is the author and has RW access.
-             */
-            const canDelete = record.document.authorId === actor.id && RWAccess.has(record.highestPermission);
-            if (!canDelete) {
-                throw new HTTP403Error('Not authorized');
+            // managers of an activity delete every document in it
+            const activity = await prisma.activity.findFirst({
+                where: { documentRoot: { documents: { some: { id } } } }
+            });
+            const managesActivity = !!activity && canManageActivity(actor, activity);
+            if (!managesActivity) {
+                // the author with RW access, and in an activity everyone who may write documents of others
+                await this._ensureCanDelete(actor, id, !!activity);
             }
 
             const model = (await db.delete({
@@ -375,6 +373,22 @@ function Document(db: PrismaClient['document']) {
                 }
             });
             return documents;
+        },
+
+        /**
+         * The author with RW access deletes a document. In an activity, whoever may write documents
+         * of others may also delete them.
+         */
+        async _ensureCanDelete(actor: User, id: string, inActivity: boolean) {
+            const record = await this.findModel(actor, id);
+            if (!record) {
+                throw new HTTP404Error('Document not found');
+            }
+            const isAuthor = record.document.authorId === actor.id;
+            const canDelete = (isAuthor || inActivity) && RWAccess.has(record.highestPermission);
+            if (!canDelete) {
+                throw new HTTP403Error('Not authorized');
+            }
         }
     });
 }

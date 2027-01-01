@@ -1,4 +1,5 @@
 import { RequestHandler } from 'express';
+import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
 import readerRooms from '../helpers/readerRooms.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
@@ -63,7 +64,7 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
         if (err.code === 'P2002') {
             exists = true;
             // fetch the existing document root and return it
-            return DocumentRoot.findModel((req as any).user!, req.params.id).then((existing) => {
+            return DocumentRoot.findModel(req.user!, req.params.id).then((existing) => {
                 if (!existing) {
                     throw new HTTP404Error('DocumentRoot not found');
                 }
@@ -79,7 +80,7 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
             {
                 event: IoEvent.NEW_RECORD,
                 message: { type: RecordType.DocumentRoot, record: documentRoot },
-                to: readerRooms((req as any).user!, readers)
+                to: readerRooms(req.user!, readers)
             }
         ];
     }
@@ -89,7 +90,13 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const model = await DocumentRoot.updateModel(req.params.id, req.body);
+    const { model, activityChange } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
+    updateActivitySockets(activityChange);
+
+    if (activityChange) {
+        res.notifications = activityAccessNotifications(activityChange);
+        return res.status(204).send();
+    }
 
     /**
      * Notifications to All users since the document root is a global entity.
@@ -115,20 +122,20 @@ export const permissions: RequestHandler<any, any, { documentRootIds: string[] }
     res,
     next
 ) => {
-    const permissions = await DocumentRoot.getPermissions((req as any).user!, req.body.documentRootIds);
+    const permissions = await DocumentRoot.getPermissions(req.user!, req.body.documentRootIds);
     res.json(permissions);
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
     // the readers are only known before the document root is deleted
     const readers = await DocumentRoot.findReaders(req.params.id);
-    const model = await DocumentRoot.deleteModel((req as any).user!, req.params.id);
+    const model = await DocumentRoot.deleteModel(req.user!, req.params.id);
 
     res.notifications = [
         {
             event: IoEvent.DELETED_RECORD,
             message: { type: RecordType.DocumentRoot, id: model.id },
-            to: readerRooms((req as any).user!, readers)
+            to: readerRooms(req.user!, readers)
         }
     ];
     res.json(model);

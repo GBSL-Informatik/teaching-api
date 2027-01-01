@@ -10,7 +10,7 @@ import onAction from './event-handlers/action.handler.js';
 import onJoinRoom from './event-handlers/joinRoom.handler.js';
 import onLeaveRoom from './event-handlers/leaveRoom.handler.js';
 import onPublish from './event-handlers/publish.handler.js';
-import onStreamUpdate from './event-handlers/streamUpdate.handler.js';
+import onStreamUpdate, { isStreamRoom } from './event-handlers/streamUpdate.handler.js';
 import onSubscribeTopic from './event-handlers/subscribeTopic.handler.js';
 import onUnsubscribeTopic from './event-handlers/unsubscribeTopic.handler.js';
 import { ClientToServerEvents, IoClientEvent, IoEvent, ServerToClientEvents } from './socketEventTypes.js';
@@ -20,6 +20,11 @@ export enum IoRoom {
     ADMIN = 'admin',
     ALL = 'all'
 }
+
+/** The socket rooms with the number of their sockets, without the stream rooms */
+export const roomSizes = (rooms: Map<string, Set<string>>): [string, number][] => {
+    return [...rooms].filter(([id]) => !isStreamRoom(id)).map(([id, sockets]) => [id, sockets.size]);
+};
 
 const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
     io.use(async (socket, next) => {
@@ -40,9 +45,7 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         socket.join(user.id);
         if (user.role === Role.ADMIN) {
             socket.join(IoRoom.ADMIN);
-            const rooms = [...io.sockets.adapter.rooms.keys()].map(
-                (id) => [id, io.sockets.adapter.rooms.get(id)?.size || 0] as [string, number]
-            );
+            const rooms = roomSizes(io.sockets.adapter.rooms);
             io.to(IoRoom.ADMIN).emit(IoEvent.CONNECTED_CLIENTS, { rooms: rooms, type: 'full' });
         }
         if (hasElevatedAccess(user.role)) {
@@ -75,7 +78,11 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         Logger.info(`Socket.io reconnect ${socket.id}`);
     });
 
+    // stream rooms only mark who may stream to a room, their size is of no interest
     io.of('/').adapter.on('join-room', (room, id) => {
+        if (isStreamRoom(room)) {
+            return;
+        }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
             rooms: [[room, size]],
@@ -83,6 +90,9 @@ const EventRouter = (io: Server<ClientToServerEvents, ServerToClientEvents>) => 
         });
     });
     io.of('/').adapter.on('leave-room', (room, id) => {
+        if (isStreamRoom(room)) {
+            return;
+        }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
             rooms: [[room, size]],

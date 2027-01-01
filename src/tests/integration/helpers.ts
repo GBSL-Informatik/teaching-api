@@ -40,15 +40,17 @@ export const createFakeSocket = () => {
     const streamListeners = new Set<StreamListener>();
     const emit = vi.fn();
     const except = vi.fn((_socketId: string) => ({ emit }));
+    const rooms = new Set<string>([id]);
     const mocks = {
-        join: vi.fn(),
-        leave: vi.fn(),
+        join: vi.fn((room: string | string[]) => [room].flat().forEach((r) => rooms.add(r))),
+        leave: vi.fn((room: string) => rooms.delete(room)),
         to: vi.fn((_rooms: string | string[]) => ({ except })),
         except,
         emit
     };
     const socket = {
         id,
+        rooms,
         ...mocks,
         on: (event: string, listener: StreamListener) => {
             if (event === IoClientEvent.STREAM_UPDATE) {
@@ -64,7 +66,22 @@ export const createFakeSocket = () => {
     const streamUpdate = (roomId: string) => {
         streamListeners.forEach((listener) => listener({ id: randomUUID(), data: {}, roomId }));
     };
-    return { id, socket: socket as unknown as SocketType, ...mocks, streamUpdate };
+    /** sends a payload that a client may send, whatever its type */
+    const streamAnything = (payload: unknown) => {
+        streamListeners.forEach((listener) => (listener as (payload: unknown) => void)(payload));
+    };
+    return { id, socket: socket as unknown as SocketType, ...mocks, streamUpdate, streamAnything };
+};
+
+/**
+ * Calls a socket event handler with arguments of any type, as a client may send them.
+ * Returns what the handler returns, a promise for async handlers.
+ */
+export const sendAnything = <Args extends unknown[]>(
+    handler: (...args: Args) => void,
+    ...args: unknown[]
+) => {
+    return (handler as unknown as (...args: unknown[]) => unknown)(...args);
 };
 
 export type FakeSocket = ReturnType<typeof createFakeSocket>;

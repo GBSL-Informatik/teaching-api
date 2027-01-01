@@ -37,6 +37,7 @@ model User {
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
   cmsSettings                     CmsSettings?
   studentGroups                   UserStudentGroup[]                @relation("user_student_groups")
+  ownedActivities                 Activity[]
 
   sessions Session[]
   accounts Account[]
@@ -191,9 +192,27 @@ model DocumentRoot {
   rootUserPermissions             RootUserPermission[]              @relation("root_user_to_document_root_permission")
   view_DocumentUserPermissions    view_DocumentUserPermissions[]
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
+  activity                        Activity?
 
   @@index([id], map: "document_root_id_index")
   @@map("document_roots")
+}
+
+/// An activity of a list, e.g. a chat. Its content and permissions are those of the document root with the same id.
+model Activity {
+  id        String   @id @db.Uuid
+  listId    String   @map("list_id") @db.Uuid
+  type      String
+  name      String
+  ownerId   String?  @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  documentRoot DocumentRoot @relation(fields: [id], references: [id], onDelete: Cascade)
+  owner        User?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([listId])
+  @@map("activities")
 }
 
 model RootGroupPermission {
@@ -206,6 +225,7 @@ model RootGroupPermission {
   view_DocumentUserPermissions    view_DocumentUserPermissions[]
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
 
+  @@unique([documentRootId, studentGroupId], map: "root_group_permissions_document_root_id_student_group_id_key")
   @@map("root_group_permissions")
 }
 
@@ -219,6 +239,7 @@ model RootUserPermission {
   view_DocumentUserPermissions    view_DocumentUserPermissions[]
   view_AllDocumentUserPermissions view_AllDocumentUserPermissions[]
 
+  @@unique([documentRootId, userId], map: "root_user_permissions_document_root_id_user_id_key")
   @@index([documentRootId], map: "root_user_permissions_document_root_id_index")
   @@index([userId], map: "root_user_permissions_user_id_index")
   @@map("root_user_permissions")

@@ -1,5 +1,14 @@
 import express from 'express';
 import {
+    permissions as activityPermissions,
+    all as allActivities,
+    allPermissions as allActivityPermissions,
+    create as createActivity,
+    destroy as deleteActivity,
+    find as findActivity,
+    update as updateActivity
+} from '../controllers/activities.js';
+import {
     allowedActions,
     createAllowedAction,
     destroyAllowedAction,
@@ -81,6 +90,15 @@ router.post('/documentRoots/permissions', allPermissions);
 router.post('/documentRoots/:id', createDocumentRoot);
 router.put('/documentRoots/:id', updateDocumentRoot);
 router.delete('/documentRoots/:id', deleteDocumentRoot);
+
+router.get('/activities', allActivities);
+router.post('/activities', createActivity);
+// before `/activities/:id`, which would take `permissions` as an id
+router.get('/activities/permissions', allActivityPermissions);
+router.get('/activities/:id', findActivity);
+router.get('/activities/:id/permissions', activityPermissions);
+router.put('/activities/:id', updateActivity);
+router.delete('/activities/:id', deleteActivity);
 
 router.post('/documents', createDocument);
 

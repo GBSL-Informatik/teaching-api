@@ -3,7 +3,7 @@ import { User } from '../../../prisma/generated/client.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
-import { createFakeSocket, createTestStudentGroup, createTestUser } from './helpers.js';
+import { createFakeSocket, createTestStudentGroup, createTestUser, sendAnything } from './helpers.js';
 
 const leave = async (user: User, roomId: string) => {
     const fake = createFakeSocket();
@@ -48,5 +48,15 @@ describe('LEAVE_ROOM', () => {
         const result = await leave(student, group.id);
         expect(result.left).toBe(false);
         expect(result.leave).not.toHaveBeenCalled();
+    });
+
+    it('ignores a request without a callback', async () => {
+        const user = await createTestUser(Role.STUDENT);
+        const classmate = await createTestUser(Role.STUDENT);
+        const group = await createTestStudentGroup('class', [], [classmate.id]);
+        const fake = createFakeSocket();
+
+        await sendAnything(onLeaveRoom(user, fake.socket), group.id);
+        expect(fake.leave).not.toHaveBeenCalled();
     });
 });

@@ -1,6 +1,7 @@
 import type { DefaultEventsMap, Socket } from 'socket.io';
 import { User as DbUser } from '../../../prisma/generated/client.js';
 import { NoneAccess, RWAccess } from '../../helpers/accessPolicy.js';
+import Activity from '../../models/Activity.js';
 import DocumentRoot from '../../models/DocumentRoot.js';
 import StudentGroup from '../../models/StudentGroup.js';
 import User, { Role } from '../../models/User.js';
@@ -18,6 +19,9 @@ const NO_ACCESS: RoomAccess = { canJoin: false, canStream: false };
 
 const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
     (user, socket) => async (roomId: string, callback: (joined: boolean) => void) => {
+        if (typeof callback !== 'function') {
+            return;
+        }
         const access = await getRoomAccess(user, roomId).catch((error) => {
             Logger.error(`Error checking access to room ${roomId}: ${error}`);
             return NO_ACCESS;
@@ -26,9 +30,8 @@ const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoC
             return callback(false);
         }
         socket.join(roomId);
-        if (access.canStream) {
-            startDynamicRoomStream(socket, roomId);
-        }
+        // also without write access: the stream starts once the socket joins the stream room
+        startDynamicRoomStream(socket, roomId, access.canStream);
         callback(true);
     };
 
@@ -36,6 +39,18 @@ const onJoinRoom: (user: DbUser, socket: SocketType) => ClientToServerEvents[IoC
  * One rule per kind of room, see https://github.com/GBSL-Informatik/teaching-api/issues/72
  */
 const getRoomAccess = async (user: DbUser, roomId: string): Promise<RoomAccess> => {
+    // activities: the same rule for every role, so members stream too
+    const activity = await Activity.findAccess(user, roomId);
+    if (activity) {
+        if (activity.canManage) {
+            return { canJoin: true, canStream: true };
+        }
+        return {
+            canJoin: !NoneAccess.has(activity.accessToOthers),
+            canStream: RWAccess.has(activity.accessToOthers)
+        };
+    }
+
     if (user.role === Role.ADMIN) {
         const documentRootAccess = await DocumentRoot.findAccess(user, roomId);
         return { canJoin: true, canStream: !!documentRootAccess };
