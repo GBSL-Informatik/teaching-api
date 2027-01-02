@@ -450,9 +450,9 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             const changes = await this._activityChangesSince(before);
             return { model: model, activityChanges: changes.filter(isChanged) };
         },
-        async findActivityAudience(activity: Activity): Promise<ActivityAudience> {
-            const accesses = await this._findActivityAccesses({ id: activity.id });
-            return accesses.get(activity.id)?.audience ?? { managers: new Map(), members: new Map() };
+        async findActivityAudience(id: string): Promise<ActivityAudience | null> {
+            const accesses = await this._findActivityAccesses({ id: id });
+            return accesses.get(id)?.audience ?? null;
         },
         /**
          * The access of the actor itself (document root, the actor's groups and user permission),
