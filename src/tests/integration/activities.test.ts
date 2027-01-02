@@ -787,6 +787,46 @@ describe('Changing the members of a group', () => {
         expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
             { to: [people.stranger.id], canManage: false, access: Access.RO_DocumentRoot }
         ]);
+        // the root did not change: the others have it already
+        expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot).flatMap((e) => e.to)).toEqual([
+            people.stranger.id
+        ]);
+    });
+
+    // clients take their group permissions from the root: without it, they would compute the access before
+    it('sends the unchanged root to a member whose new group changes their own access', async () => {
+        const { people, activityId } = await createScene();
+        const group = await createTestStudentGroup('robotics', [], []);
+        await prisma.rootGroupPermission.create({
+            data: { documentRootId: activityId, studentGroupId: group.id, access: Access.RW_StudentGroup }
+        });
+
+        const res = await agentAs(people.admin.id).post(
+            `${API_URL}/studentGroups/${group.id}/members/${people.roMember.id}`
+        );
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
+            { to: [people.roMember.id], canManage: false, access: Access.RW_DocumentRoot }
+        ]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot).flatMap((e) => e.to)).toEqual([
+            people.roMember.id
+        ]);
+    });
+
+    it('sends the root without the permission of a deleted group, also when everyone keeps their access', async () => {
+        const { people, activityId } = await createScene();
+        const group = await createTestStudentGroup('robotics', [], [people.rwMember.id]);
+        await prisma.rootGroupPermission.create({
+            data: { documentRootId: activityId, studentGroupId: group.id, access: Access.RO_StudentGroup }
+        });
+
+        const res = await agentAs(people.admin.id).delete(`${API_URL}/studentGroups/${group.id}`);
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([]);
+        expect(changedRootFor(people.owner.id)).toEqual(accessesOf({ withNone: true }));
+        expect(changedRootFor(people.roMember.id)).toEqual(accessesOf({ withNone: false }));
     });
 
     // activities whose audience stays the same are left out, not sent again to everyone

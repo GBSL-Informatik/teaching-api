@@ -50,7 +50,8 @@ export const activityRootNotifications = (
 
 /**
  * Gaining access to an activity counts as a new activity for that person, losing it as a deleted one.
- * Who keeps access with another own access gets the changed activity. Everyone with access gets the changed root.
+ * Who keeps access with another own access gets the changed activity. The changed root goes to
+ * everyone with access, an unchanged one only to those whose own access changed: clients take their permissions from it.
  */
 export const activityAccessNotifications = (change: ActivityAudienceChange | null): Notification[] => {
     if (!change) {
@@ -105,6 +106,9 @@ const audienceChangeNotifications = (
     changedIds: string[]
 ): Notification[] => {
     const { activity, audience } = change;
+    const rootAudience = change.isRootChanged
+        ? audience
+        : audienceOf(audience, [...change.gainedIds, ...changedIds]);
     return [
         ...recordsTo(IoEvent.NEW_RECORD, activity, audience, change.gainedIds),
         ...recordsTo(IoEvent.CHANGED_RECORD, activity, audience, changedIds),
@@ -113,7 +117,7 @@ const audienceChangeNotifications = (
             message: { type: RecordType.Activity, id: activity.id },
             to: change.lostIds
         },
-        ...activityRootNotifications(change.documentRoot, audience)
+        ...activityRootNotifications(change.documentRoot, rootAudience)
     ];
 };
 
@@ -124,10 +128,16 @@ const recordsTo = (
     audience: ActivityAudience,
     userIds: string[]
 ): Notification[] => {
+    const { managers, members } = audienceOf(audience, userIds);
     return [
-        ...recordsByAccess(event, activity, true, only(audience.managers, userIds)),
-        ...recordsByAccess(event, activity, false, only(audience.members, userIds))
+        ...recordsByAccess(event, activity, true, managers),
+        ...recordsByAccess(event, activity, false, members)
     ];
+};
+
+/** Only these users of the audience */
+const audienceOf = (audience: ActivityAudience, userIds: string[]): ActivityAudience => {
+    return { managers: only(audience.managers, userIds), members: only(audience.members, userIds) };
 };
 
 const only = (accesses: Map<string, Access>, userIds: string[]): Map<string, Access> => {
