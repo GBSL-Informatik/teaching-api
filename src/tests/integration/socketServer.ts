@@ -2,9 +2,21 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { Server } from 'socket.io';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
+import { vi } from 'vitest';
+import { updateLiveRolesIn } from '../../routes/liveChannel.js';
 import EventRouter from '../../routes/socketEvents.js';
-import { ClientToServerEvents, ServerToClientEvents } from '../../routes/socketEventTypes.js';
+import {
+    ClientToServerEvents,
+    IoClientEvent,
+    IoEvent,
+    LiveHosts,
+    LiveMessage,
+    LivePublication,
+    LiveRole,
+    ServerToClientEvents
+} from '../../routes/socketEventTypes.js';
 import type { IoServer } from '../../routes/socketTypes.js';
+import { updateLiveRoles } from '../../socketIoServer.js';
 
 const ACK_TIMEOUT_MS = 5_000;
 
@@ -16,6 +28,10 @@ export const startSocketServer = async () => {
     const httpServer = http.createServer();
     const io: IoServer = new Server(httpServer);
     EventRouter(io);
+    // ./setup.ts mocks the socket server of the api: access changes of REST requests reach this one
+    vi.mocked(updateLiveRoles).mockImplementation((activityId, accessOf) =>
+        updateLiveRolesIn(io, activityId, accessOf)
+    );
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
     const clients: ClientSocket[] = [];
@@ -29,11 +45,26 @@ export const startSocketServer = async () => {
             reconnectionDelay: 10
         });
         clients.push(socket);
+        const messages: LiveMessage[] = [];
+        const hosts: LiveHosts[] = [];
+        socket.on(IoEvent.LIVE_MESSAGE, (message) => messages.push(message));
+        socket.on(IoEvent.LIVE_HOSTS, (message) => hosts.push(message));
+        /** emits with a timeout, so a missing acknowledgement fails the test instead of hanging */
+        const withAck = socket.timeout(ACK_TIMEOUT_MS);
 
         return {
             socket,
-            /** emits with a timeout, so a missing acknowledgement fails the test instead of hanging */
-            withAck: socket.timeout(ACK_TIMEOUT_MS)
+            withAck,
+            /** the LIVE_MESSAGEs and LIVE_HOSTS received so far */
+            messages,
+            hosts,
+            join: (activityId: string, as: LiveRole) =>
+                withAck.emitWithAck(IoClientEvent.LIVE_JOIN, { activityId, as }),
+            leave: (activityId: string, as: LiveRole) =>
+                socket.emit(IoClientEvent.LIVE_LEAVE, { activityId, as }),
+            send: (publication: LivePublication) => withAck.emitWithAck(IoClientEvent.LIVE_SEND, publication),
+            /** events are handled in order: once acknowledged, all earlier events were sent and received */
+            flush: () => withAck.emitWithAck(IoClientEvent.LIVE_SEND, null as never)
         };
     };
 

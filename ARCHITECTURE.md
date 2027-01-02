@@ -25,6 +25,7 @@ The API is an [Express 5](https://expressjs.com/) application. Data is stored in
     ├── routes
     │   ├── event-handlers  - handlers for client-initiated socket events
     │   ├── authConfig.ts   - access matrix: minimal role per path and method
+    │   ├── liveChannel.ts  - the live channel of activities: its socket rooms and the state of each socket
     │   ├── router.ts       - all REST routes
     │   └── socketEvent*.ts - socket rooms, event types and the socket connection handling
     ├── tests/integration   - Vitest + supertest integration tests
@@ -33,7 +34,7 @@ The API is an [Express 5](https://expressjs.com/) application. Data is stored in
     ├── app.ts              - Express app: middleware, auth, route guard, notifications and error handler
     ├── auth.ts             - better-auth configuration
     ├── server.ts           - entry point: http server, Socket.io and cache initialization
-    └── socketIoServer.ts   - Socket.io server and `notify`
+    └── socketIoServer.ts   - Socket.io server, `notify` and the room changes of REST requests
 ```
 
 ### Request flow
@@ -57,3 +58,5 @@ An **activity** (`src/models/Activity.ts`, [#80](https://github.com/GBSL-Informa
 ### Real-time updates
 
 Sockets authenticate with a one-time token in a Socket.io middleware, so only authenticated clients connect; it puts the user on `socket.data` (typed as `SocketData` in `src/routes/socketTypes.ts`, with `IoServer` and `IoSocket`). Each socket joins the rooms of its user id, its student groups, `all`, and for admins `admin`. Notifications are addressed to these rooms. Clients can join further rooms after a permission check (`joinRoom.handler.ts`), stream document updates to group members (`STREAM_UPDATE`, checked against the `StudentGroupCache`) and, as teachers, send actions to the users they administrate (`ACTION`). Event and record types in `src/routes/socketEventTypes.ts` are shared with the frontend's `src/api/IoEventTypes.ts`.
+
+The **live channel** of an activity ([#90](https://github.com/GBSL-Informatik/teaching-api/issues/90)) relays messages without storing them or knowing their content, e.g. the drawings of students to the screen of a teacher on the projector. A socket joins as `member` or `host` (`LIVE_JOIN`, `LIVE_LEAVE`). A host receives the messages of the members and may send to them, on whatever device. Members with write access send to the hosts and hosts to the members (`LIVE_SEND`, relayed as `LIVE_MESSAGE` with the addressed role, so a client with both roles can tell a message of a host from one of a member). Only the own access to the activity's root decides (`liveAccess` in `accessPolicy.ts`). Who takes part is held in internal socket rooms (`<id>:members`, `<id>:hosts`, `<id>:senders`), which `JOIN_ROOM` and `LEAVE_ROOM` reject. Every join and leave of a hosts room sends `LIVE_HOSTS` with the number of hosts. `updateActivitySockets` and `closeActivity` apply changed access to the open sockets at once. `LIVE_SEND` queries nothing, so the messages of a sender keep their order, and enforces the limits the socket received with `LIVE_JOIN`.

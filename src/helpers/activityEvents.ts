@@ -3,11 +3,13 @@ import { prepareActivity, withoutNonePermissions } from '../models/Activity.js';
 import {
     type ActivityAudience,
     type ActivityAudienceChange,
-    type ApiDocumentRootWithoutDocuments
+    type ApiDocumentRootWithoutDocuments,
+    ownAccessIn
 } from '../models/DocumentRoot.js';
 import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, type NewRecord, type Notification, RecordType } from '../routes/socketEventTypes.js';
-import { joinRoom, leaveRoom } from '../socketIoServer.js';
+import { joinRoom, leaveRoom, updateLiveRoles } from '../socketIoServer.js';
+import { liveAccess, NO_LIVE_ACCESS } from './accessPolicy.js';
 
 // The socket notifications and socket room changes of activities.
 // Not in the Activity model: importing the socket server there would be circular.
@@ -73,6 +75,8 @@ export const activityUpdateNotifications = (change: ActivityAudienceChange | nul
  * Starts or stops the streams of members whose write access changed, and removes those who lost access
  * from the activity's socket room. All sockets of a gained writer join the stream room, also those not in the room:
  * socket.io cannot address the intersection, and `JOIN_ROOM` sets the stream room anew.
+ * The live channel checks everyone taking part: a transfer can end the host role of the previous owner
+ * without changing their own access.
  */
 export const updateActivitySockets = (change: ActivityAudienceChange | null) => {
     if (!change) {
@@ -81,12 +85,15 @@ export const updateActivitySockets = (change: ActivityAudienceChange | null) => 
     joinRoom(change.gainedWriterIds, streamRoomOf(change.activity.id));
     leaveRoom(change.lostWriterIds, streamRoomOf(change.activity.id));
     leaveRoom(change.lostIds, change.activity.id);
+    const { activity, audience } = change;
+    updateLiveRoles(activity.id, (user) => liveAccess(user, activity, ownAccessIn(audience, user.id)));
 };
 
 /** Removes every socket from the socket rooms of a deleted activity, streams first: they are found through the activity's room. */
 export const closeActivity = (id: string) => {
     leaveRoom(id, streamRoomOf(id));
     leaveRoom(id, id);
+    updateLiveRoles(id, () => NO_LIVE_ACCESS);
 };
 
 const everyoneIn = (audience: ActivityAudience): string[] => {

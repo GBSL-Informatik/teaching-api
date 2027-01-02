@@ -5,6 +5,7 @@ import DocumentRoot from '../../models/DocumentRoot.js';
 import StudentGroup from '../../models/StudentGroup.js';
 import User, { Role } from '../../models/User.js';
 import Logger from '../../utils/logger.js';
+import { isLiveRoom } from '../liveChannel.js';
 import { ClientToServerEvents, IoClientEvent } from '../socketEventTypes.js';
 import type { IoSocket } from '../socketTypes.js';
 import { startDynamicRoomStream } from './streamUpdate.handler.js';
@@ -20,6 +21,10 @@ const onJoinRoom: (user: DbUser, socket: IoSocket) => ClientToServerEvents[IoCli
     (user, socket) => async (roomId: string, callback: (joined: boolean) => void) => {
         if (typeof callback !== 'function') {
             return;
+        }
+        // admins may join any room, but the live rooms only through LIVE_JOIN
+        if (isLiveRoom(roomId)) {
+            return callback(false);
         }
         const access = await getRoomAccess(user, roomId).catch((error) => {
             Logger.error(`Error checking access to room ${roomId}: ${error}`);
