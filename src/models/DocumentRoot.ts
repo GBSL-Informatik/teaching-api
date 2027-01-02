@@ -426,7 +426,11 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
             const before = await this._findActivityAccesses([activity]);
             const model = await write();
             const [activityChange] = await this._activityChangesSince(before);
-            return { model: model, activityChange: activityChange ?? null };
+            if (!activityChange) {
+                // deleted meanwhile: `null` would say the root has no activity, and send it to everyone
+                throw new HTTP404Error('Activity not found');
+            }
+            return { model: model, activityChange: activityChange };
         },
         /**
          * Runs `write`, which changes who is in the student groups, and tells how the audience of the activities

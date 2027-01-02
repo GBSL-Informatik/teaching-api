@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { User } from '../../../prisma/generated/client.js';
 import { Access } from '../../../prisma/generated/enums.js';
-import { type ApiDocumentRootWithoutDocuments } from '../../models/DocumentRoot.js';
+import DocumentRoot, { type ApiDocumentRootWithoutDocuments } from '../../models/DocumentRoot.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
@@ -10,6 +10,7 @@ import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
 import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, RecordType } from '../../routes/socketEventTypes.js';
 import { joinRoom, leaveRoom, notify } from '../../socketIoServer.js';
+import { HTTP404Error } from '../../utils/errors/Errors.js';
 import { API_URL, agentAs, createFakeSocket, createTestStudentGroup, createTestUser } from './helpers.js';
 
 const LIST_ID = randomUUID();
@@ -710,6 +711,19 @@ describe('Gaining and losing access', () => {
             [[people.rwMember.id], streamRoomOf(activityId)]
         ]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
+    });
+});
+
+describe('Changing the access of an activity deleted meanwhile', () => {
+    // a concurrent delete between the write and the comparison, which no request can time
+    it('rejects the change instead of reporting a root without an activity', async () => {
+        const { people, activityId } = await createScene();
+
+        const change = DocumentRoot.changeAccess(people.owner, activityId, () =>
+            prisma.documentRoot.delete({ where: { id: activityId } })
+        );
+
+        await expect(change).rejects.toBeInstanceOf(HTTP404Error);
     });
 });
 
