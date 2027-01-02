@@ -728,6 +728,40 @@ describe('Changing the members of a group', () => {
         expect(leaveRoom).toHaveBeenCalledWith([people.roMember.id], activityId);
     });
 
+    // the activities of a group are compared in one batch: each keeps its own audience
+    it('deletes only the activity the removed student loses access to', async () => {
+        const { people, activityId, klass } = await createScene();
+        const created = await agentAs(people.owner.id).post(`${API_URL}/activities`).send({
+            listId: LIST_ID,
+            type: 'simple_chat',
+            name: 'Other chat',
+            sharedAccess: Access.RO_DocumentRoot
+        });
+        const keptId: string = created.body.activity.id;
+        await prisma.rootGroupPermission.create({
+            data: { documentRootId: keptId, studentGroupId: klass.id, access: Access.RO_StudentGroup }
+        });
+        await prisma.rootUserPermission.create({
+            data: { documentRootId: keptId, userId: people.roMember.id, access: Access.RW_User }
+        });
+        vi.mocked(notify).mockClear();
+
+        const res = await agentAs(people.owner.id).delete(
+            `${API_URL}/studentGroups/${klass.id}/members/${people.roMember.id}`
+        );
+
+        expect(res.status).toBe(200);
+        const deletedActivityIds = vi
+            .mocked(notify)
+            .mock.calls.map(([n]) => n.message)
+            .flatMap((message) =>
+                'type' in message && message.type === RecordType.Activity && 'id' in message
+                    ? [message.id]
+                    : []
+            );
+        expect(deletedActivityIds).toEqual([activityId]);
+    });
+
     it('sends the activity to a student added to a group', async () => {
         const { people, klass } = await createScene();
 
