@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { User } from '../../../prisma/generated/client.js';
 import { Access } from '../../../prisma/generated/enums.js';
-import { type ApiDocumentRootWithoutDocuments } from '../../models/DocumentRoot.js';
+import DocumentRoot, { type ApiDocumentRootWithoutDocuments } from '../../models/DocumentRoot.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onJoinRoom from '../../routes/event-handlers/joinRoom.handler.js';
@@ -10,6 +10,7 @@ import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
 import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
 import { IoEvent, RecordType } from '../../routes/socketEventTypes.js';
 import { joinRoom, leaveRoom, notify } from '../../socketIoServer.js';
+import { HTTP404Error } from '../../utils/errors/Errors.js';
 import { API_URL, agentAs, createFakeSocket, createTestStudentGroup, createTestUser } from './helpers.js';
 
 const LIST_ID = randomUUID();
@@ -710,6 +711,149 @@ describe('Gaining and losing access', () => {
             [[people.rwMember.id], streamRoomOf(activityId)]
         ]);
         expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([]);
+    });
+});
+
+describe('Changing the access of an activity deleted meanwhile', () => {
+    // a concurrent delete between the write and the comparison, which no request can time
+    it('rejects the change instead of reporting a root without an activity', async () => {
+        const { people, activityId } = await createScene();
+
+        const change = DocumentRoot.changeAccess(people.owner, activityId, () =>
+            prisma.documentRoot.delete({ where: { id: activityId } })
+        );
+
+        await expect(change).rejects.toBeInstanceOf(HTTP404Error);
+    });
+});
+
+describe('Changing the members of a group', () => {
+    it('deletes the activity for a student removed from a group, and removes them from its socket room', async () => {
+        const { people, activityId, klass } = await createScene();
+
+        const res = await agentAs(people.owner.id).delete(
+            `${API_URL}/studentGroups/${klass.id}/members/${people.roMember.id}`
+        );
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
+            { to: [people.roMember.id], canManage: undefined, access: undefined }
+        ]);
+        expect(leaveRoom).toHaveBeenCalledWith([people.roMember.id], activityId);
+    });
+
+    // the activities of a group are compared in one batch: each keeps its own audience
+    it('deletes only the activity the removed student loses access to', async () => {
+        const { people, activityId, klass } = await createScene();
+        const created = await agentAs(people.owner.id).post(`${API_URL}/activities`).send({
+            listId: LIST_ID,
+            type: 'simple_chat',
+            name: 'Other chat',
+            sharedAccess: Access.RO_DocumentRoot
+        });
+        const keptId: string = created.body.activity.id;
+        await prisma.rootGroupPermission.create({
+            data: { documentRootId: keptId, studentGroupId: klass.id, access: Access.RO_StudentGroup }
+        });
+        await prisma.rootUserPermission.create({
+            data: { documentRootId: keptId, userId: people.roMember.id, access: Access.RW_User }
+        });
+        vi.mocked(notify).mockClear();
+
+        const res = await agentAs(people.owner.id).delete(
+            `${API_URL}/studentGroups/${klass.id}/members/${people.roMember.id}`
+        );
+
+        expect(res.status).toBe(200);
+        const deletedActivityIds = vi
+            .mocked(notify)
+            .mock.calls.map(([n]) => n.message)
+            .flatMap((message) =>
+                'type' in message && message.type === RecordType.Activity && 'id' in message
+                    ? [message.id]
+                    : []
+            );
+        expect(deletedActivityIds).toEqual([activityId]);
+    });
+
+    it('sends the activity to a student added to a group', async () => {
+        const { people, klass } = await createScene();
+
+        const res = await agentAs(people.owner.id).post(
+            `${API_URL}/studentGroups/${klass.id}/members/${people.stranger.id}`
+        );
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([
+            { to: [people.stranger.id], canManage: false, access: Access.RO_DocumentRoot }
+        ]);
+        // the root did not change: the others have it already
+        expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot).flatMap((e) => e.to)).toEqual([
+            people.stranger.id
+        ]);
+    });
+
+    // clients take their group permissions from the root: without it, they would compute the access before
+    it('sends the unchanged root to a member whose new group changes their own access', async () => {
+        const { people, activityId } = await createScene();
+        const group = await createTestStudentGroup('robotics', [], []);
+        await prisma.rootGroupPermission.create({
+            data: { documentRootId: activityId, studentGroupId: group.id, access: Access.RW_StudentGroup }
+        });
+
+        const res = await agentAs(people.admin.id).post(
+            `${API_URL}/studentGroups/${group.id}/members/${people.roMember.id}`
+        );
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([
+            { to: [people.roMember.id], canManage: false, access: Access.RW_DocumentRoot }
+        ]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot).flatMap((e) => e.to)).toEqual([
+            people.roMember.id
+        ]);
+    });
+
+    it('sends the root without the permission of a deleted group, also when everyone keeps their access', async () => {
+        const { people, activityId } = await createScene();
+        const group = await createTestStudentGroup('robotics', [], [people.rwMember.id]);
+        await prisma.rootGroupPermission.create({
+            data: { documentRootId: activityId, studentGroupId: group.id, access: Access.RO_StudentGroup }
+        });
+
+        const res = await agentAs(people.admin.id).delete(`${API_URL}/studentGroups/${group.id}`);
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([]);
+        expect(changedRootFor(people.owner.id)).toEqual(accessesOf({ withNone: true }));
+        expect(changedRootFor(people.roMember.id)).toEqual(accessesOf({ withNone: false }));
+    });
+
+    // activities whose audience stays the same are left out, not sent again to everyone
+    it('sends nothing about the activity when no own access changes', async () => {
+        const { people, klass } = await createScene();
+
+        const res = await agentAs(people.owner.id).post(
+            `${API_URL}/studentGroups/${klass.id}/members/${people.rwMember.id}`
+        );
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.NEW_RECORD)).toEqual([]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD)).toEqual([]);
+        expect(eventsOf(IoEvent.CHANGED_RECORD, RecordType.DocumentRoot)).toEqual([]);
+    });
+
+    it('deletes the activity for the members of a subgroup deleted with its parent', async () => {
+        const { people, klass } = await createScene();
+        const parent = await createTestStudentGroup('year', [], []);
+        await prisma.studentGroup.update({ where: { id: klass.id }, data: { parentId: parent.id } });
+
+        const res = await agentAs(people.admin.id).delete(`${API_URL}/studentGroups/${parent.id}`);
+
+        expect(res.status).toBe(200);
+        expect(eventsOf(IoEvent.DELETED_RECORD)).toEqual([
+            { to: [people.roMember.id], canManage: undefined, access: undefined }
+        ]);
     });
 });
 

@@ -5,6 +5,7 @@ import asApiRecord, { type ApiStudentGroup } from '../helpers/StudentGroup.asApi
 import prisma from '../prisma.js';
 import { HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import StudentGroupCache from '../utils/StudentGroup.cache.js';
+import DocumentRoot, { type GroupAccessChange } from './DocumentRoot.js';
 import { hasElevatedAccess, Role } from './User.js';
 
 export const StreamableGroupUserCacheStore = new StudentGroupCache();
@@ -118,29 +119,34 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             return asApiRecord(result)!;
         },
 
-        async addUser(actor: User, id: string, userId: string): Promise<ApiStudentGroup> {
+        async addUser(actor: User, id: string, userId: string): Promise<GroupAccessChange<ApiStudentGroup>> {
             const record = await this.findModel(actor, id);
             if (!hasAdminAccess(actor, record)) {
                 throw new HTTP403Error('Not authorized');
             }
-            /** remove fields not updatable*/
-            const result = await db.update({
-                where: { id: id },
-                data: {
-                    users: {
-                        connectOrCreate: {
-                            where: { id: { userId: userId, studentGroupId: record.id } },
-                            create: { userId: userId }
+            const change = await DocumentRoot.changeGroupMembers([id], () =>
+                db.update({
+                    where: { id: id },
+                    data: {
+                        users: {
+                            connectOrCreate: {
+                                where: { id: { userId: userId, studentGroupId: record.id } },
+                                create: { userId: userId }
+                            }
                         }
-                    }
-                },
-                include: { users: { select: { userId: true, isAdmin: true } } }
-            });
+                    },
+                    include: { users: { select: { userId: true, isAdmin: true } } }
+                })
+            );
             StreamableGroupUserCacheStore.get(id)?.add(userId);
-            return asApiRecord(result)!;
+            return { model: asApiRecord(change.model)!, activityChanges: change.activityChanges };
         },
 
-        async removeUser(actor: User, id: string, userId: string): Promise<ApiStudentGroup> {
+        async removeUser(
+            actor: User,
+            id: string,
+            userId: string
+        ): Promise<GroupAccessChange<ApiStudentGroup>> {
             const record = await this.findModel(actor, id);
             if (!hasAdminAccess(actor, record)) {
                 throw new HTTP403Error('Not authorized');
@@ -148,14 +154,15 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             if (actor.id === userId && record!.adminIds.includes(userId) && record!.adminIds.length === 1) {
                 throw new HTTP403Error('Cannot remove self from group if the last admin');
             }
-            /** remove fields not updatable*/
-            const result = await db.update({
-                where: { id: id },
-                data: { users: { delete: { id: { userId: userId, studentGroupId: record.id } } } },
-                include: { users: { select: { userId: true, isAdmin: true } } }
-            });
+            const change = await DocumentRoot.changeGroupMembers([id], () =>
+                db.update({
+                    where: { id: id },
+                    data: { users: { delete: { id: { userId: userId, studentGroupId: record.id } } } },
+                    include: { users: { select: { userId: true, isAdmin: true } } }
+                })
+            );
             StreamableGroupUserCacheStore.get(id)?.delete(userId);
-            return asApiRecord(result)!;
+            return { model: asApiRecord(change.model)!, activityChanges: change.activityChanges };
         },
 
         async all(actor: User): Promise<ApiStudentGroup[]> {
@@ -204,13 +211,34 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             return result;
         },
 
-        async deleteModel(actor: User, id: string): Promise<DbStudentGroup> {
+        /** Also deletes the subgroups, with their permissions */
+        async deleteModel(actor: User, id: string): Promise<GroupAccessChange<DbStudentGroup>> {
             const record = await this.findModel(actor, id);
             if (!hasAdminAccess(actor, record)) {
                 throw new HTTP403Error('Not authorized');
             }
-            StreamableGroupUserCacheStore.delete(id);
-            return db.delete({ where: { id: id } });
+            const groupIds = await this._withSubgroups(id);
+            const change = await DocumentRoot.changeGroupMembers(groupIds, () =>
+                db.delete({ where: { id: id } })
+            );
+            groupIds.forEach((groupId) => StreamableGroupUserCacheStore.delete(groupId));
+            return change;
+        },
+
+        async _withSubgroups(id: string): Promise<string[]> {
+            const groupIds = [id];
+            let parentIds = [id];
+            while (parentIds.length > 0) {
+                const children = await db.findMany({
+                    where: { parentId: { in: parentIds } },
+                    select: { id: true }
+                });
+                parentIds = children
+                    .map((child) => child.id)
+                    .filter((childId) => !groupIds.includes(childId));
+                groupIds.push(...parentIds);
+            }
+            return groupIds;
         }
     });
 }

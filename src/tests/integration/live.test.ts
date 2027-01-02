@@ -650,6 +650,20 @@ describe('Changed access of open sockets', () => {
         expect(await sender.send(toHosts(activityId))).toEqual({ ok: true, receivers: keeps ? 1 : 0 });
     });
 
+    it('ends the role of a student removed from the group that gave them access', async () => {
+        const { people, activityId, klass } = await createScene();
+        const host = await joined(people.owner, activityId, ['host']);
+        const member = await joined(people.groupRwStudent, activityId, ['member']);
+
+        const res = await agentAs(people.owner.id).delete(
+            `${API_URL}/studentGroups/${klass.id}/members/${people.groupRwStudent.id}`
+        );
+        expect(res.status).toBe(200);
+
+        expect(await member.send(toHosts(activityId))).toEqual({ ok: false, receivers: 0 });
+        expect(await host.send(toMembers(activityId))).toEqual({ ok: true, receivers: 0 });
+    });
+
     it('ends all roles when the activity is deleted', async () => {
         const { people, activityId } = await createScene();
         const host = await joined(people.owner, activityId, ['member', 'host']);

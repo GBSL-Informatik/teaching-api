@@ -231,11 +231,8 @@ function Activity(db: PrismaClient['activity']) {
         },
 
         async findAudience(id: string): Promise<ActivityAudience> {
-            const activity = UUID.test(id) ? await db.findUnique({ where: { id: id } }) : null;
-            if (!activity) {
-                return { managers: new Map(), members: new Map() };
-            }
-            return DocumentRoot.findActivityAudience(activity);
+            const audience = UUID.test(id) ? await DocumentRoot.findActivityAudience(id) : null;
+            return audience ?? { managers: new Map(), members: new Map() };
         },
 
         /** Only the owner has access to a new activity: groups are added explicitly. */
