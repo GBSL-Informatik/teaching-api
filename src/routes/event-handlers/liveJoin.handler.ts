@@ -1,7 +1,7 @@
 import { User } from '../../../prisma/generated/client.js';
 import Activity from '../../models/Activity.js';
 import Logger from '../../utils/logger.js';
-import { accessChangedSince, countScreens, isCancelled, join, requestJoin } from '../liveChannel.js';
+import { accessChangedSince, countHosts, isCancelled, join, requestJoin } from '../liveChannel.js';
 import {
     ClientToServerEvents,
     IoClientEvent,
@@ -49,7 +49,7 @@ const joinIfAllowed = async (
             return NOT_JOINED;
         }
         const { limits } = join(socket, activityId, as, access.live, access.liveLimits);
-        return { ok: true, screens: countScreens(socket.nsp, activityId), limits: limits };
+        return { ok: true, hosts: countHosts(socket.nsp, activityId), limits: limits };
     }
     return NOT_JOINED;
 };
@@ -59,7 +59,7 @@ export const isValidParticipation = (
 ): participation is LiveParticipation => {
     return (
         typeof participation?.activityId === 'string' &&
-        (participation.as === 'member' || participation.as === 'screen')
+        (participation.as === 'member' || participation.as === 'host')
     );
 };
 

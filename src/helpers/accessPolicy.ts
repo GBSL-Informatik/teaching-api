@@ -84,22 +84,16 @@ export const canManageActivity = (actor: User, activity: { ownerId: string | nul
     return actor.role === Role.ADMIN || activity.ownerId === actor.id;
 };
 
-/** What a person may do in the live channel of an activity */
 export interface LiveAccess {
-    /** join as member: receives messages to members */
     member: boolean;
-    /** send to the screens, as member */
+    /** a member who may send to the hosts */
     sender: boolean;
-    /** join as screen: receives messages to screens and sends to members */
-    screen: boolean;
+    host: boolean;
 }
 
-export const NO_LIVE_ACCESS: LiveAccess = { member: false, sender: false, screen: false };
+export const NO_LIVE_ACCESS: LiveAccess = { member: false, sender: false, host: false };
 
-/**
- * Only the own access decides, not the shared access or the role in a student group. The owner always
- * opens a screen, other teachers and admins need own access RW.
- */
+/** Only the own access decides, not the shared access or the role in a student group. */
 export const liveAccess = (
     actor: Pick<User, 'id' | 'role'>,
     activity: { ownerId: string | null },
@@ -110,7 +104,7 @@ export const liveAccess = (
     return {
         member: canRead,
         sender: canWrite,
-        screen: activity.ownerId === actor.id || (canWrite && hasElevatedAccess(actor.role))
+        host: activity.ownerId === actor.id || (canWrite && hasElevatedAccess(actor.role))
     };
 };
 

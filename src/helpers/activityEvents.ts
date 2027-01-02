@@ -75,7 +75,7 @@ export const activityUpdateNotifications = (change: ActivityAudienceChange | nul
  * Starts or stops the streams of members whose write access changed, and removes those who lost access
  * from the activity's socket room. All sockets of a gained writer join the stream room, also those not in the room:
  * socket.io cannot address the intersection, and `JOIN_ROOM` sets the stream room anew.
- * The live channel checks everyone taking part: a transfer can close the screen of the previous owner
+ * The live channel checks everyone taking part: a transfer can end the host role of the previous owner
  * without changing their own access.
  */
 export const updateActivitySockets = (change: ActivityAudienceChange | null) => {
