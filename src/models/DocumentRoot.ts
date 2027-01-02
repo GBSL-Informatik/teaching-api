@@ -275,7 +275,8 @@ function DocumentRoot(db: PrismaClient['documentRoot']) {
         /**
          * Runs `write`, which changes who is in the student groups, and tells how the audience of the activities
          * with a permission for one of these groups changed, without those that stay the same.
-         * The caller checks that the actor may change the groups.
+         * The caller checks that the actor may change the groups, and updates the `StudentGroupCache` in `write`:
+         * the queries after it may fail, when the members are already changed.
          */
         async changeGroupMembers<T>(groupIds: string[], write: () => Promise<T>): Promise<AccessChange<T>> {
             const before = await this._findSnapshots({

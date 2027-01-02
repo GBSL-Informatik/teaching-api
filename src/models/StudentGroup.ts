@@ -136,7 +136,7 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             if (!hasAdminAccess(actor, record)) {
                 throw new HTTP403Error('Not authorized');
             }
-            const change = await DocumentRoot.changeGroupMembers([id], async () => {
+            return DocumentRoot.changeGroupMembers([id], async () => {
                 const result = await db.update({
                     where: { id: id },
                     data: {
@@ -149,10 +149,9 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
                     },
                     include: { users: { select: { userId: true, isAdmin: true } } }
                 });
+                StreamableGroupUserCacheStore.get(id)?.add(userId);
                 return asApiRecord(result);
             });
-            StreamableGroupUserCacheStore.get(id)?.add(userId);
-            return change;
         },
 
         async removeUser(actor: User, id: string, userId: string): Promise<AccessChange<ApiStudentGroup>> {
@@ -163,16 +162,15 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             if (actor.id === userId && record!.adminIds.includes(userId) && record!.adminIds.length === 1) {
                 throw new HTTP403Error('Cannot remove self from group if the last admin');
             }
-            const change = await DocumentRoot.changeGroupMembers([id], async () => {
+            return DocumentRoot.changeGroupMembers([id], async () => {
                 const result = await db.update({
                     where: { id: id },
                     data: { users: { delete: { id: { userId: userId, studentGroupId: record.id } } } },
                     include: { users: { select: { userId: true, isAdmin: true } } }
                 });
+                StreamableGroupUserCacheStore.get(id)?.delete(userId);
                 return asApiRecord(result);
             });
-            StreamableGroupUserCacheStore.get(id)?.delete(userId);
-            return change;
         },
 
         async all(actor: User): Promise<ApiStudentGroup[]> {
@@ -228,11 +226,11 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
                 throw new HTTP403Error('Not authorized');
             }
             const groupIds = await this._withSubgroups(id);
-            const change = await DocumentRoot.changeGroupMembers(groupIds, () =>
-                db.delete({ where: { id: id } })
-            );
-            groupIds.forEach((groupId) => StreamableGroupUserCacheStore.delete(groupId));
-            return change;
+            return DocumentRoot.changeGroupMembers(groupIds, async () => {
+                const model = await db.delete({ where: { id: id } });
+                groupIds.forEach((groupId) => StreamableGroupUserCacheStore.delete(groupId));
+                return model;
+            });
         },
 
         async _withSubgroups(id: string): Promise<string[]> {

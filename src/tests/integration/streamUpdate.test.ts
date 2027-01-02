@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import asApiRecord from '../../helpers/StudentGroup.asApiRecord.js';
+import DocumentRoot from '../../models/DocumentRoot.js';
 import { StreamableGroupUserCacheStore } from '../../models/StudentGroup.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
@@ -85,6 +86,27 @@ describe('STREAM_UPDATE after deleting a group', () => {
         await agentAs(teacher.id).delete(`${API_URL}/studentGroups/${parent.id}`).expect(200);
 
         onStreamUpdate(student, fake.socket)({ id: randomUUID(), data: {}, roomId: subgroupId });
+        expect(fake.emit).not.toHaveBeenCalled();
+    });
+});
+
+describe('STREAM_UPDATE after a change of the group whose activities could not be compared', () => {
+    // the change is stored already, although the request fails
+    it.each([
+        { case: 'a removed student', pathOf: (studentId: string) => `/members/${studentId}` },
+        { case: 'a student of a deleted group', pathOf: () => '' }
+    ])('does not relay from $case', async ({ pathOf }) => {
+        const groupId = randomUUID();
+        const student = await createStreamableGroup(groupId);
+        const admin = await createTestUser(Role.ADMIN);
+        const fake = createFakeSocket();
+        vi.spyOn(DocumentRoot, '_activityChangesSince').mockRejectedValueOnce(new Error('db down'));
+
+        await agentAs(admin.id)
+            .delete(`${API_URL}/studentGroups/${groupId}${pathOf(student.id)}`)
+            .expect(500);
+
+        onStreamUpdate(student, fake.socket)({ id: randomUUID(), data: {}, roomId: groupId });
         expect(fake.emit).not.toHaveBeenCalled();
     });
 });
