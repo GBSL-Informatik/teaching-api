@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '../../auth.js';
+import StudentGroup from '../../models/StudentGroup.js';
 import { Role } from '../../models/User.js';
 import { roomSizes } from '../../routes/socketEvents.js';
 import { IoClientEvent } from '../../routes/socketEventTypes.js';
@@ -49,6 +50,17 @@ describe('Connecting', () => {
         const client = server.connectAs(student.id);
         expect(client.socket.connected).toBe(false);
         expect(await client.withAck.emitWithAck(IoClientEvent.JOIN_ROOM, group.id)).toBe(true);
+    });
+
+    it('reconnects a client whose groups could not be loaded, which then joins its group rooms', async () => {
+        const student = await createTestUser(Role.STUDENT);
+        const group = await createTestStudentGroup('class', [], [student.id]);
+        vi.spyOn(StudentGroup, 'all').mockRejectedValueOnce(new Error('db down'));
+
+        const { socket } = server.connectAs(student.id);
+
+        await vi.waitFor(() => expect(server.io.of('/').adapter.rooms.get(group.id)?.size).toBe(1));
+        expect(socket.connected).toBe(true);
     });
 
     it('rejects an invalid token without reconnecting', async () => {
