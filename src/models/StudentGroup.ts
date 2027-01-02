@@ -221,7 +221,7 @@ function StudentGroup(db: PrismaClient['studentGroup']) {
             const change = await DocumentRoot.changeGroupMembers(groupIds, () =>
                 db.delete({ where: { id: id } })
             );
-            StreamableGroupUserCacheStore.delete(id);
+            groupIds.forEach((groupId) => StreamableGroupUserCacheStore.delete(groupId));
             return change;
         },
 

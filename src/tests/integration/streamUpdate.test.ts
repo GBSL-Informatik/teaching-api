@@ -5,7 +5,7 @@ import { StreamableGroupUserCacheStore } from '../../models/StudentGroup.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onStreamUpdate, { startDynamicRoomStream } from '../../routes/event-handlers/streamUpdate.handler.js';
-import { createFakeSocket, createTestUser, sendAnything } from './helpers.js';
+import { agentAs, API_URL, createFakeSocket, createTestUser, sendAnything } from './helpers.js';
 
 /** a group whose members may stream to it, with the student as its only member */
 const createStreamableGroup = async (id: string) => {
@@ -66,6 +66,25 @@ describe('STREAM_UPDATE to a dynamic room', () => {
         startDynamicRoomStream(fake.socket, roomId, true);
 
         fake.streamAnything(payload);
+        expect(fake.emit).not.toHaveBeenCalled();
+    });
+});
+
+describe('STREAM_UPDATE after deleting a group', () => {
+    // the database deletes the subgroups with their parent, the cache must follow
+    it('does not relay to a subgroup deleted with its parent', async () => {
+        const subgroupId = randomUUID();
+        const student = await createStreamableGroup(subgroupId);
+        const teacher = await createTestUser(Role.TEACHER);
+        const parent = await prisma.studentGroup.create({
+            data: { name: 'parent', users: { create: { userId: teacher.id, isAdmin: true } } }
+        });
+        await prisma.studentGroup.update({ where: { id: subgroupId }, data: { parentId: parent.id } });
+        const fake = createFakeSocket();
+
+        await agentAs(teacher.id).delete(`${API_URL}/studentGroups/${parent.id}`).expect(200);
+
+        onStreamUpdate(student, fake.socket)({ id: randomUUID(), data: {}, roomId: subgroupId });
         expect(fake.emit).not.toHaveBeenCalled();
     });
 });
