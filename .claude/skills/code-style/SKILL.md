@@ -86,15 +86,20 @@ A test is only worth reviewing if it fails when the code is wrong. What to test 
 - Let `setup.ts` restore spies (`vi.restoreAllMocks()` after each test) instead of restoring them at the end of a test, where a failing assertion skips the restore.
 - Before reporting, break each guard you test on purpose (remove a permission check, skip a filter, drop a `.catch`) and check that a test fails. If none does, the test is missing. Do the same for each assertion: one that no breakage makes fail is dead weight.
 
-### Clean up before reporting
+### Review the tests as a senior developer
 
-Review your new tests as a senior reviewer would, and cut them down before reporting:
+Before reporting, review every test the change adds or modifies, and the existing tests it makes redundant, as a senior developer who has to read and maintain them for years. Every test costs review time, run time and upkeep when the code changes. Keep a test only if both hold:
 
-- Drop a test that only repeats what an existing test (an access matrix, another endpoint's test) already covers, or that exercises code the change does not touch.
+- **It tests code that can break.** Logic someone could get wrong in a later change: a permission check, a filter or query condition, the rooms a notification reaches, a multi-step write, the handling of an error. Not a Prisma default, a type the compiler checks, Express or Socket.io behavior, a field copied from the body to the record, or a mock returning what it was told.
+- **The breakage would be hard to find.** It would not show up in the typecheck, at startup, in the first manual test of the feature or in another test. A wrong audience or a missing permission check is silent; a crashing endpoint is not.
+
+Remove the trivial tests instead of keeping them "just in case":
+
+- Drop a test that only repeats what an existing test (an access matrix, another endpoint's test) already covers, that exercises code the change does not touch, or that checks a happy path every other test passes through anyway.
 - Prefer tightening an existing assertion over adding a new test next to it.
 - Keep a new test only for a path the existing ones cannot reach, and say in a one-line comment which path that is.
 - Merge tests with the same setup and rule into one `it.each` table, with no setup that only undoes itself (creating a record to delete it).
-- Report what you dropped and why, and what the remaining tests protect.
+- Report what you removed and why, and for each remaining test what breakage it catches.
 
 For example, this test of `ACTION` checks who receives the action, not only that something was sent:
 

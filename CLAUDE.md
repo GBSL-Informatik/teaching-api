@@ -4,34 +4,18 @@
 
 Teaching API is the backend of the [Teaching Dev](https://github.com/GBSL-Informatik/teaching-dev) platform: an Express 5 REST API with Socket.io real-time updates, Prisma on PostgreSQL and better-auth for authentication, written in TypeScript (ES modules).
 
-- `src/` contains the application: controllers, models, routes, socket event handlers, auth, helpers and utils.
 - `src/tests/integration/` contains the integration tests (Vitest + supertest against a real test database).
 - `prisma/` contains the schema, migrations, database views, view-migration tooling, seeds and the generated client (`prisma/generated/`, never edit it by hand).
-- `docs/` holds the generated Prisma docs and helper SQL scripts; `bin/` holds helper scripts.
 - `CHANGELOG.md` documents changes that need manual action on deployment (migrations, data cleanup).
 - `README.legacy.md` is outdated: do not use it as a source of information.
 
 Refer to ARCHITECTURE.md for detailed architecture documentation.
 
-## Instructions
-
-You're an expert in the following areas:
-
-- TypeScript and Node.js
-- Express
-- Prisma and PostgreSQL
-- Socket.io
-- better-auth
-
 ## Build, Test, and Development Commands
 
 Use Node.js 24.18 or newer (`.nvmrc` pins 24.18.0) and Yarn. Run commands from the repository root. The devcontainer provides PostgreSQL and sets `DATABASE_URL` and `TEST_DATABASE_URL`.
-- `yarn install`: install dependencies.
 - `yarn dev`: start the server in watch mode (port `3002`).
-- `yarn build`: generate the Prisma client and compile to `dist/`.
-- `yarn typecheck`: run TypeScript checks.
 - `yarn test`: run the Vitest suite once; `yarn test:watch` enables watch mode. The tests use `TEST_DATABASE_URL` and apply all migrations before running.
-- `yarn format:check` / `yarn format`: check or apply Prettier formatting.
 - `yarn db:migrate:dev`: create and apply a migration after changing `prisma/schema.prisma`.
 - `yarn db:migrate-view`: create a migration after changing a view in `prisma/view-migrations/views/`.
 - `yarn db:recreate`: reset, migrate and seed the development database.
@@ -39,10 +23,9 @@ Use Node.js 24.18 or newer (`.nvmrc` pins 24.18.0) and Yarn. Run commands from t
 ## General Guidelines
 
 - Use early returns for readability.
-- Emphasize type safety and static analysis.
 - Humans review all the code: always write code that is easy to read and review, following the [`code-style` skill](.claude/skills/code-style/SKILL.md).
 
-Follow existing TypeScript patterns and `.prettierrc`: four-space indentation, single quotes, semicolons, no trailing commas, and a 110-character print width. Markdown is not checked by Prettier; format it consistently by hand.
+Follow existing TypeScript patterns and `.prettierrc` (CI runs `yarn format:check`). Markdown is not checked by Prettier; format it consistently by hand.
 
 Use PascalCase for models and classes, camelCase for functions and files of controllers and helpers. Use relative imports with the `.js` extension (ES modules, `nodenext` resolution).
 
@@ -90,9 +73,7 @@ Review with [`design-reviewer`](.claude/skills/design-reviewer/SKILL.md) before 
 
 ## Testing Guidelines
 
-Write integration tests for endpoints in `src/tests/integration/`, named `<resource>.test.ts`. Use the helpers in `src/tests/integration/helpers.ts`: `agentAs(userId)` to send requests as a user, `createFakeSocket()` to call socket event handlers directly, `startSocketServer()` from `socketServer.ts` to test with real socket connections, and `createTestUser` / `createTestStudentGroup` to set up data. The database is reset and spies are restored after each test, and socket notifications are mocked.
-
-Test permission boundaries (student, teacher, admin, users without access), edge cases and error responses rather than every happy path. Add a regression test with every bug fix. Use descriptive `describe` and `it` blocks. No coverage threshold is configured. Write the tests as described in the Tests section of the [`code-style` skill](.claude/skills/code-style/SKILL.md), and check that each one fails when the guard it tests is broken. Before reporting, clean up the new tests as described in its "Clean up before reporting" subsection: keep only those that protect something the existing tests do not.
+Add a regression test with every bug fix. Test conventions live in [`src/tests/CLAUDE.md`](src/tests/CLAUDE.md), which loads when working on tests.
 
 ## Commit & Pull Request Guidelines
 
@@ -108,7 +89,7 @@ Use `.example.env` and the environment variable table in the README to configure
 
 For complex tasks, delegate independent work to subagents:
 
-- Use explorer to investigate relevant code and existing patterns.
+- Use the Explore agent to investigate relevant code and existing patterns.
 - The main agent implements changes and runs validation.
 - Avoid having multiple agents edit the same files.
 - Keep simple tasks in the main agent

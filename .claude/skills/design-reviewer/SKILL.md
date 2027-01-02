@@ -66,6 +66,7 @@ Compare the change against this table, not against memory. A concern listed here
     - socket events from clients that never joined the room, or with ids they do not own.
 11. **Query cost.** Endpoints that load all documents of a root, a group or a class must not issue one query per record (N+1), and must not load more relations than the response needs.
 12. **Coupling, dependencies and size.** Flag private Prisma, Express, Socket.io or better-auth internals without a comment naming the dependency, new packages that existing code could cover, and independent concerns that should ship as separate pull requests.
+13. **Test value.** Review the tests of the diff as a senior developer (see "Review the tests as a senior developer" in [`code-style`](../code-style/SKILL.md)). Each test must cover code that can break where the breakage would be hard to find; a trivial or duplicate test is a finding (remove it), as is a silent failure path without a test.
 
 Do not reject justified complexity, and do not measure maintainability by line count, file count or number of abstractions. Coherence is not deduplication at any cost: unify what does the same thing, not what looks alike, and keep separate models where the domains differ. Never simplify away a user-facing guarantee or an owner-approved requirement.
 
