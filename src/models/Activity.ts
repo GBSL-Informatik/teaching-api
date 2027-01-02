@@ -9,16 +9,15 @@ import {
     NoneAccess,
     ownAccess
 } from '../helpers/accessPolicy.js';
+import type { ActivityAudience } from '../helpers/activityAudience.js';
 import { createDataExtractor } from '../helpers/dataExtractor.js';
+import { prepareDocumentRoot } from '../helpers/prepareDocumentRoot.js';
 import prisma from '../prisma.js';
-import type { LiveLimits } from '../routes/socketEventTypes.js';
 import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 import DocumentRoot, {
     AccessChange,
-    ActivityAudience,
     ApiDocumentRoot,
-    ApiDocumentRootWithoutDocuments,
-    prepareDocumentRoot
+    ApiDocumentRootWithoutDocuments
 } from './DocumentRoot.js';
 import { hasElevatedAccess } from './User.js';
 
@@ -54,15 +53,7 @@ export interface ActivityAccess {
     canManage: boolean;
     accessToOthers: Access;
     live: LiveAccess;
-    liveLimits: LiveLimits;
 }
-
-const DEFAULT_LIVE_LIMITS: LiveLimits = { messagesPerSecond: 50, maxMessageBytes: 256 * 1024 };
-
-/** The limits of the live channel: the same for every activity so far, they may become a field of the activity */
-const liveLimitsOf = (_activity: DbActivity): LiveLimits => {
-    return DEFAULT_LIVE_LIMITS;
-};
 
 const SHARED_ACCESSES = new Set<Access>([
     Access.None_DocumentRoot,
@@ -225,8 +216,7 @@ function Activity(db: PrismaClient['activity']) {
             return {
                 canManage: canManageActivity(actor, activity),
                 accessToOthers: accessToOthers(own, activity.documentRoot.sharedAccess),
-                live: liveAccess(actor, activity, own),
-                liveLimits: liveLimitsOf(activity)
+                live: liveAccess(actor, activity, own)
             };
         },
 

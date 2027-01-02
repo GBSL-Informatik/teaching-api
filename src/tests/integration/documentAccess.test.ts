@@ -5,7 +5,7 @@ import { accessToOthers } from '../../helpers/accessPolicy.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import { IoEvent } from '../../routes/socketEventTypes.js';
-import { IoRoom } from '../../routes/socketEvents.js';
+import { IoRoom } from '../../routes/socketRooms.js';
 import { notify } from '../../socketIoServer.js';
 import { API_URL, agentAs, createTestStudentGroup, createTestUser } from './helpers.js';
 

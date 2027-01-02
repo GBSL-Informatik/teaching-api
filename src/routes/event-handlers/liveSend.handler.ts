@@ -1,16 +1,10 @@
 import { User } from '../../../prisma/generated/client.js';
+import isListOfIds from '../../helpers/isListOfIds.js';
 import Logger from '../../utils/logger.js';
-import { liveRoomOf, participationOf, senderRoomOf, socketIdsIn } from '../liveChannel.js';
-import {
-    ClientToServerEvents,
-    IoClientEvent,
-    IoEvent,
-    LiveMessage,
-    LivePublication,
-    LiveSendResult
-} from '../socketEventTypes.js';
-import type { IoSocket } from '../socketTypes.js';
-import { isListOfIds } from './action.handler.js';
+import { isWithinRateLimit, LIVE_LIMITS, socketIdsIn } from '../liveChannel.js';
+import { IoClientEvent, IoEvent, LiveMessage, LivePublication, LiveSendResult } from '../socketEventTypes.js';
+import { liveRoomOf, senderRoomOf } from '../socketRooms.js';
+import type { IoSocket, SocketHandler } from '../socketTypes.js';
 
 const REJECTED: LiveSendResult = { ok: false, receivers: 0 };
 
@@ -18,29 +12,27 @@ const REJECTED: LiveSendResult = { ok: false, receivers: 0 };
  * Synchronous on purpose: awaiting before the relay could change the order of the messages.
  * Never logs the payload.
  */
-const onLiveSend: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.LIVE_SEND] =
-    (user, socket) => (publication, callback) => {
-        if (typeof callback !== 'function') {
-            return;
-        }
-        if (!isValidPublication(publication) || !maySend(socket, publication)) {
+const onLiveSend: SocketHandler<IoClientEvent.LIVE_SEND> = (user, socket) => (publication, callback) => {
+    if (typeof callback !== 'function') {
+        return;
+    }
+    if (!isValidPublication(publication) || !maySend(socket, publication)) {
+        return callback(REJECTED);
+    }
+    if (!isWithinRateLimit(socket, publication.activityId)) {
+        return callback(REJECTED);
+    }
+    try {
+        if (Buffer.byteLength(JSON.stringify(publication)) > LIVE_LIMITS.maxMessageBytes) {
             return callback(REJECTED);
         }
-        const participation = participationOf(socket, publication.activityId);
-        if (!participation?.isWithinRateLimit()) {
-            return callback(REJECTED);
-        }
-        try {
-            if (Buffer.byteLength(JSON.stringify(publication)) > participation.limits.maxMessageBytes) {
-                return callback(REJECTED);
-            }
-            callback({ ok: true, receivers: relay(user, socket, publication) });
-        } catch (error) {
-            // serializing deeply nested data exceeds the call stack, which would stop the server
-            Logger.error(`Error relaying a live message of user ${user.id}: ${error}`);
-            callback(REJECTED);
-        }
-    };
+        callback({ ok: true, receivers: relay(user, socket, publication) });
+    } catch (error) {
+        // serializing deeply nested data exceeds the call stack, which would stop the server
+        Logger.error(`Error relaying a live message of user ${user.id}: ${error}`);
+        callback(REJECTED);
+    }
+};
 
 /** Members with write access send to the hosts, hosts to the members */
 const maySend = (socket: IoSocket, { activityId, to }: LivePublication): boolean => {

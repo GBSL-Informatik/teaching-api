@@ -1,18 +1,23 @@
 import { type Access, type Activity } from '../../prisma/generated/client.js';
 import { prepareActivity, withoutNonePermissions } from '../models/Activity.js';
-import {
-    type ActivityAudience,
-    type ActivityAudienceChange,
-    type ApiDocumentRootWithoutDocuments,
-    ownAccessIn
-} from '../models/DocumentRoot.js';
-import { streamRoomOf } from '../routes/event-handlers/streamUpdate.handler.js';
+import { type ApiDocumentRootWithoutDocuments } from '../models/DocumentRoot.js';
 import { IoEvent, type NewRecord, type Notification, RecordType } from '../routes/socketEventTypes.js';
+import { streamRoomOf } from '../routes/socketRooms.js';
 import { joinRoom, leaveRoom, updateLiveRoles } from '../socketIoServer.js';
 import { liveAccess, NO_LIVE_ACCESS } from './accessPolicy.js';
+import { type ActivityAudience, type ActivityAudienceChange, ownAccessIn } from './activityAudience.js';
 
 // The socket notifications and socket room changes of activities.
 // Not in the Activity model: importing the socket server there would be circular.
+
+/**
+ * For each change of who has access to activities: applies it to the open sockets at once,
+ * and returns the notifications about it for `res.notifications`.
+ */
+export const applyActivityChanges = (changes: ActivityAudienceChange[]): Notification[] => {
+    changes.forEach(updateActivitySockets);
+    return changes.flatMap(activityAccessNotifications);
+};
 
 /**
  * Activity records go to resolved users, never to group rooms: a group member with a user permission None
@@ -53,10 +58,7 @@ export const activityRootNotifications = (
  * Who keeps access with another own access gets the changed activity. The changed root goes to
  * everyone with access, an unchanged one only to those whose own access changed: clients take their permissions from it.
  */
-export const activityAccessNotifications = (change: ActivityAudienceChange | null): Notification[] => {
-    if (!change) {
-        return [];
-    }
+const activityAccessNotifications = (change: ActivityAudienceChange): Notification[] => {
     return audienceChangeNotifications(change, change.changedIds);
 };
 
@@ -64,10 +66,7 @@ export const activityAccessNotifications = (change: ActivityAudienceChange | nul
  * A renamed or transferred activity: everyone who keeps access gets the changed activity, and the changed root,
  * since a transfer replaces the new owner's permission.
  */
-export const activityUpdateNotifications = (change: ActivityAudienceChange | null): Notification[] => {
-    if (!change) {
-        return [];
-    }
+export const activityUpdateNotifications = (change: ActivityAudienceChange): Notification[] => {
     const keptIds = everyoneIn(change.audience).filter((userId) => !change.gainedIds.includes(userId));
     return audienceChangeNotifications(change, keptIds);
 };
@@ -79,10 +78,7 @@ export const activityUpdateNotifications = (change: ActivityAudienceChange | nul
  * The live channel checks everyone taking part: a transfer can end the host role of the previous owner
  * without changing their own access.
  */
-export const updateActivitySockets = (change: ActivityAudienceChange | null) => {
-    if (!change) {
-        return;
-    }
+export const updateActivitySockets = (change: ActivityAudienceChange) => {
     joinRoom(change.gainedWriterIds, streamRoomOf(change.activity.id));
     leaveRoom(change.lostWriterIds, streamRoomOf(change.activity.id));
     leaveRoom(change.lostIds, change.activity.id);

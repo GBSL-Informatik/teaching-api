@@ -1,8 +1,10 @@
+import { randomUUID } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { User } from '../../../prisma/generated/client.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
 import onLeaveRoom from '../../routes/event-handlers/leaveRoom.handler.js';
+import { streamRoomOf } from '../../routes/socketRooms.js';
 import { createFakeSocket, createTestStudentGroup, createTestUser, sendAnything } from './helpers.js';
 
 const leave = async (user: User, roomId: string) => {
@@ -38,6 +40,14 @@ describe('LEAVE_ROOM', () => {
         const result = await leave(teacher, group.id);
         expect(result.left).toBe(true);
         expect(result.leave).toHaveBeenCalledWith(group.id);
+    });
+
+    it('does not leave the stream room of an activity, which the server manages', async () => {
+        const teacher = await createTestUser(Role.TEACHER);
+
+        const result = await leave(teacher, streamRoomOf(randomUUID()));
+        expect(result.left).toBe(false);
+        expect(result.leave).not.toHaveBeenCalled();
     });
 
     it('acknowledges false for students when a query fails', async () => {

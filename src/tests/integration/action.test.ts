@@ -97,12 +97,9 @@ describe('ACTION', () => {
         expect(result.emit).not.toHaveBeenCalled();
     });
 
-    it('acknowledges false when the user query after the group query fails', async () => {
+    it('acknowledges false when the user query fails', async () => {
         const teacher = await createTestUser(Role.TEACHER);
-        // the first call resolves the groups, the second the users
-        vi.spyOn(prisma.studentGroup, 'findMany')
-            .mockResolvedValueOnce([])
-            .mockRejectedValueOnce(new Error('db down'));
+        vi.spyOn(prisma.user, 'findMany').mockRejectedValueOnce(new Error('db down'));
 
         const result = await sendAction(teacher, { roomIds: [randomUUID()], userIds: [randomUUID()] });
         expect(result.ok).toBe(false);
@@ -132,7 +129,7 @@ describe('ACTION with a malformed request', () => {
         const admin = await createTestUser(Role.ADMIN);
         const fake = createFakeSocket();
 
-        sendAnything(onAction(admin, fake.socket), { action, roomIds: [randomUUID()], userIds: [] });
+        await sendAnything(onAction(admin, fake.socket), { action, roomIds: [randomUUID()], userIds: [] });
         expect(fake.emit).not.toHaveBeenCalled();
     });
 });

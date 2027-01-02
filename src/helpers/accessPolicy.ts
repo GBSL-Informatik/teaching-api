@@ -1,4 +1,10 @@
-import { Access, User } from '../../prisma/generated/client.js';
+import {
+    Access,
+    DocumentRoot,
+    RootGroupPermission,
+    RootUserPermission,
+    User
+} from '../../prisma/generated/client.js';
 import { hasElevatedAccess, Role } from '../models/User.js';
 
 export const NoneAccess = new Set<Access | undefined>([
@@ -77,6 +83,50 @@ export const ownAccess = (documentRoot: {
             ...documentRoot.rootUserPermissions.map((p) => p.access)
         ])
     );
+};
+
+export type DocumentRootWithAllPermissions = DocumentRoot & {
+    rootUserPermissions: RootUserPermission[];
+    rootGroupPermissions: (RootGroupPermission & { studentGroup: { users: { userId: string }[] } })[];
+};
+
+/** Resolves the own access of each person: the user permission, otherwise the group permission, otherwise the root's. */
+export const ownAccessResolver = (documentRoot: DocumentRootWithAllPermissions) => {
+    const groupAccesses = new Map<string, Access[]>();
+    documentRoot.rootGroupPermissions.forEach((permission) => {
+        permission.studentGroup.users.forEach(({ userId }) => {
+            groupAccesses.set(userId, [...(groupAccesses.get(userId) ?? []), permission.access]);
+        });
+    });
+    const userAccesses = new Map(documentRoot.rootUserPermissions.map((p) => [p.userId, p.access]));
+
+    return (userId: string): Access => {
+        const userAccess = userAccesses.get(userId);
+        return highestAccess(
+            new Set([
+                documentRoot.access,
+                ...(groupAccesses.get(userId) ?? []),
+                ...(userAccess ? [userAccess] : [])
+            ])
+        );
+    };
+};
+
+/** With access other than None on the root, every user may have access, not only those with a permission */
+export const isOpenToEveryone = (documentRoot: DocumentRoot): boolean => !NoneAccess.has(documentRoot.access);
+
+/** Everyone who may have access: `allUserIds` is only read if `isOpenToEveryone` */
+export const candidateIdsOf = (
+    documentRoot: DocumentRootWithAllPermissions,
+    allUserIds: string[]
+): string[] => {
+    if (isOpenToEveryone(documentRoot)) {
+        return allUserIds;
+    }
+    return [
+        ...documentRoot.rootUserPermissions.map((p) => p.userId),
+        ...documentRoot.rootGroupPermissions.flatMap((p) => p.studentGroup.users.map((u) => u.userId))
+    ];
 };
 
 /** Managers of an activity: its owner and admins. */
