@@ -86,12 +86,12 @@ export const canManageActivity = (actor: User, activity: { ownerId: string | nul
 
 export interface LiveAccess {
     member: boolean;
-    /** a member who may send to the screens */
+    /** a member who may send to the hosts */
     sender: boolean;
-    screen: boolean;
+    host: boolean;
 }
 
-export const NO_LIVE_ACCESS: LiveAccess = { member: false, sender: false, screen: false };
+export const NO_LIVE_ACCESS: LiveAccess = { member: false, sender: false, host: false };
 
 /** Only the own access decides, not the shared access or the role in a student group. */
 export const liveAccess = (
@@ -104,7 +104,7 @@ export const liveAccess = (
     return {
         member: canRead,
         sender: canWrite,
-        screen: activity.ownerId === actor.id || (canWrite && hasElevatedAccess(actor.role))
+        host: activity.ownerId === actor.id || (canWrite && hasElevatedAccess(actor.role))
     };
 };
 

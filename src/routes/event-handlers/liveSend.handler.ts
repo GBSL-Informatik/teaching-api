@@ -42,12 +42,12 @@ const onLiveSend: (user: User, socket: IoSocket) => ClientToServerEvents[IoClien
         }
     };
 
-/** Members with write access send to the screens, screens to the members */
+/** Members with write access send to the hosts, hosts to the members */
 const maySend = (socket: IoSocket, { activityId, to }: LivePublication): boolean => {
-    if (to === 'screens') {
+    if (to === 'hosts') {
         return socket.rooms.has(senderRoomOf(activityId));
     }
-    return socket.rooms.has(liveRoomOf(activityId, 'screen'));
+    return socket.rooms.has(liveRoomOf(activityId, 'host'));
 };
 
 /** returns the number of sockets the message was sent to, never to the sending one */
@@ -56,7 +56,7 @@ const relay = (
     socket: IoSocket,
     { activityId, to, userIds, data }: LivePublication
 ): number => {
-    const room = liveRoomOf(activityId, to === 'screens' ? 'screen' : 'member');
+    const room = liveRoomOf(activityId, to === 'hosts' ? 'host' : 'member');
     const onlyUserIds = userIds ? new Set(userIds) : null;
     const receiverIds = socketIdsIn(socket.nsp, room).filter((socketId) => {
         if (socketId === socket.id) {
@@ -81,7 +81,7 @@ const isValidPublication = (
     if (typeof publication?.activityId !== 'string') {
         return false;
     }
-    if (publication.to === 'screens') {
+    if (publication.to === 'hosts') {
         return publication.userIds === undefined;
     }
     return (

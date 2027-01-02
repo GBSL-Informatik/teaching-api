@@ -12,7 +12,7 @@ import onLiveJoin from './event-handlers/liveJoin.handler.js';
 import onLiveLeave from './event-handlers/liveLeave.handler.js';
 import onLiveSend from './event-handlers/liveSend.handler.js';
 import onStreamUpdate, { isStreamRoom } from './event-handlers/streamUpdate.handler.js';
-import { activityOfScreensRoom, countScreens, isLiveRoom, liveRoomOf } from './liveChannel.js';
+import { activityOfHostsRoom, countHosts, isLiveRoom, liveRoomOf } from './liveChannel.js';
 import { IoClientEvent, IoEvent } from './socketEventTypes.js';
 import type { IoServer } from './socketTypes.js';
 
@@ -80,21 +80,21 @@ const EventRouter = (io: IoServer) => {
         Logger.info(`Socket.io reconnect ${socket.id}`);
     });
 
-    // every join and leave of a screens room, also by a disconnect or a loss of access, is one change
-    const notifyLiveScreens = (room: string) => {
-        const activityId = activityOfScreensRoom(room);
+    // every join and leave of a hosts room, also by a disconnect or a loss of access, is one change
+    const notifyLiveHosts = (room: string) => {
+        const activityId = activityOfHostsRoom(room);
         if (!activityId) {
             return;
         }
-        io.to([liveRoomOf(activityId, 'member'), room]).emit(IoEvent.LIVE_SCREENS, {
+        io.to([liveRoomOf(activityId, 'member'), room]).emit(IoEvent.LIVE_HOSTS, {
             activityId: activityId,
-            count: countScreens(io.of('/'), activityId)
+            count: countHosts(io.of('/'), activityId)
         });
     };
 
     io.of('/').adapter.on('join-room', (room, id) => {
         if (isInternalRoom(room)) {
-            return notifyLiveScreens(room);
+            return notifyLiveHosts(room);
         }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
@@ -104,7 +104,7 @@ const EventRouter = (io: IoServer) => {
     });
     io.of('/').adapter.on('leave-room', (room, id) => {
         if (isInternalRoom(room)) {
-            return notifyLiveScreens(room);
+            return notifyLiveHosts(room);
         }
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {

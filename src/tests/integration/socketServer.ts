@@ -9,10 +9,10 @@ import {
     ClientToServerEvents,
     IoClientEvent,
     IoEvent,
+    LiveHosts,
     LiveMessage,
     LivePublication,
     LiveRole,
-    LiveScreens,
     ServerToClientEvents
 } from '../../routes/socketEventTypes.js';
 import type { IoServer } from '../../routes/socketTypes.js';
@@ -46,18 +46,18 @@ export const startSocketServer = async () => {
         });
         clients.push(socket);
         const messages: LiveMessage[] = [];
-        const screens: LiveScreens[] = [];
+        const hosts: LiveHosts[] = [];
         socket.on(IoEvent.LIVE_MESSAGE, (message) => messages.push(message));
-        socket.on(IoEvent.LIVE_SCREENS, (message) => screens.push(message));
+        socket.on(IoEvent.LIVE_HOSTS, (message) => hosts.push(message));
         /** emits with a timeout, so a missing acknowledgement fails the test instead of hanging */
         const withAck = socket.timeout(ACK_TIMEOUT_MS);
 
         return {
             socket,
             withAck,
-            /** the LIVE_MESSAGEs and LIVE_SCREENS received so far */
+            /** the LIVE_MESSAGEs and LIVE_HOSTS received so far */
             messages,
-            screens,
+            hosts,
             join: (activityId: string, as: LiveRole) =>
                 withAck.emitWithAck(IoClientEvent.LIVE_JOIN, { activityId, as }),
             leave: (activityId: string, as: LiveRole) =>

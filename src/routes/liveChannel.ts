@@ -4,12 +4,12 @@ import { LiveLimits, LiveRole } from './socketEventTypes.js';
 import type { IoNamespace, IoServer, IoSocket } from './socketTypes.js';
 
 /**
- * The live channel of an activity relays messages between its members and its screens, see ARCHITECTURE.md.
- * Who takes part is held in socket rooms, so socket.io removes a socket on disconnect and counts the screens.
+ * The live channel of an activity relays messages between its members and its hosts, see ARCHITECTURE.md.
+ * Who takes part is held in socket rooms, so socket.io removes a socket on disconnect and counts the hosts.
  * The rooms are internal: JOIN_ROOM and LEAVE_ROOM reject them, and CONNECTED_CLIENTS leaves them out.
  */
-const ROLE_ROOM_SUFFIXES: Record<LiveRole, string> = { member: ':members', screen: ':screens' };
-/** members who may send to the screens: a subset of the members room, left together with it */
+const ROLE_ROOM_SUFFIXES: Record<LiveRole, string> = { member: ':members', host: ':hosts' };
+/** members who may send to the hosts: a subset of the members room, left together with it */
 const SENDER_ROOM_SUFFIX = ':senders';
 
 export const liveRoomOf = (activityId: string, role: LiveRole) => `${activityId}${ROLE_ROOM_SUFFIXES[role]}`;
@@ -23,9 +23,9 @@ export const isLiveRoom = (room: unknown): boolean => {
     return [...Object.values(ROLE_ROOM_SUFFIXES), SENDER_ROOM_SUFFIX].some((suffix) => room.endsWith(suffix));
 };
 
-/** The activity of a screens room, `null` for other rooms */
-export const activityOfScreensRoom = (room: string): string | null => {
-    const suffix = ROLE_ROOM_SUFFIXES.screen;
+/** The activity of a hosts room, `null` for other rooms */
+export const activityOfHostsRoom = (room: string): string | null => {
+    const suffix = ROLE_ROOM_SUFFIXES.host;
     return room.endsWith(suffix) ? room.slice(0, -suffix.length) : null;
 };
 
@@ -120,14 +120,14 @@ export const participationOf = (socket: IoSocket, activityId: string): Participa
     return socketStates.get(socket)?.participations.get(activityId);
 };
 
-export const countScreens = (nsp: IoNamespace, activityId: string): number => {
-    return nsp.adapter.rooms.get(liveRoomOf(activityId, 'screen'))?.size ?? 0;
+export const countHosts = (nsp: IoNamespace, activityId: string): number => {
+    return nsp.adapter.rooms.get(liveRoomOf(activityId, 'host'))?.size ?? 0;
 };
 
 /**
  * Applies changed access to the sockets of an activity at once: ends the roles they may no longer have, and lets
- * members send who may now. Sockets do not gain a role they did not join. Screens close first, so the members
- * who keep their role, or lose it in the same change, still receive LIVE_SCREENS.
+ * members send who may now. Sockets do not gain a role they did not join. Hosts leave first, so the members
+ * who keep their role, or lose it in the same change, still receive LIVE_HOSTS.
  */
 export const updateLiveRolesIn = (io: IoServer, activityId: string, accessOf: (user: User) => LiveAccess) => {
     accessChanges += 1;
@@ -139,9 +139,9 @@ export const updateLiveRolesIn = (io: IoServer, activityId: string, accessOf: (u
         });
     };
 
-    accessIn('screen')
-        .filter(({ access }) => !access.screen)
-        .forEach(({ socket }) => leave(socket, activityId, 'screen'));
+    accessIn('host')
+        .filter(({ access }) => !access.host)
+        .forEach(({ socket }) => leave(socket, activityId, 'host'));
     accessIn('member').forEach(({ socket, access }) => {
         if (access.member) {
             setSender(socket, activityId, access.sender);

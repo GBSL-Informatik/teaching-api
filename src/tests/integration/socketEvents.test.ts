@@ -14,7 +14,7 @@ describe('Connected clients for admins', () => {
         const rooms = new Map([
             ['activity', new Set(['socket-a', 'socket-b'])],
             [streamRoomOf('activity'), new Set(['socket-a'])],
-            ...(['member', 'screen'] as const).map(
+            ...(['member', 'host'] as const).map(
                 (role) => [liveRoomOf('activity', role), new Set(['socket-a'])] as const
             ),
             [senderRoomOf('activity'), new Set(['socket-a'])]
