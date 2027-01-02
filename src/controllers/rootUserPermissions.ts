@@ -1,9 +1,9 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
+import { applyActivityChanges } from '../helpers/activityEvents.js';
 import RootUserPermission from '../models/RootUserPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
-import { IoRoom } from '../routes/socketEvents.js';
+import { IoRoom } from '../routes/socketRooms.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
 
 export const create: RequestHandler<
@@ -17,13 +17,13 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, userId or access');
     }
 
-    const { model, activityChange, isNew } = await RootUserPermission.createModel(
+    const { model, activityChanges, isNew } = await RootUserPermission.createModel(
         req.user!,
         documentRootId,
         userId,
         access
     );
-    updateActivitySockets(activityChange);
+    const activityNotifications = applyActivityChanges(activityChanges);
 
     res.notifications = [
         {
@@ -31,7 +31,7 @@ export const create: RequestHandler<
             message: { type: RecordType.UserPermission, record: model },
             to: [model.userId, IoRoom.ADMIN]
         },
-        ...activityAccessNotifications(activityChange)
+        ...activityNotifications
     ];
     res.status(200).json(model);
 };
@@ -40,12 +40,12 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
     if (!req.params.id) {
         throw new HTTP400Error('Missing id');
     }
-    const { model, activityChange } = await RootUserPermission.updateModel(
+    const { model, activityChanges } = await RootUserPermission.updateModel(
         req.user!,
         req.params.id,
         req.body.access
     );
-    updateActivitySockets(activityChange);
+    const activityNotifications = applyActivityChanges(activityChanges);
 
     res.notifications = [
         {
@@ -53,7 +53,7 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
             message: { type: RecordType.UserPermission, record: model },
             to: [model.userId, IoRoom.ADMIN]
         },
-        ...activityAccessNotifications(activityChange)
+        ...activityNotifications
     ];
     res.status(200).send(model);
 };
@@ -62,8 +62,8 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
     if (!req.params.id) {
         throw new HTTP400Error('Missing id');
     }
-    const { model, activityChange } = await RootUserPermission.deleteModel(req.user!, req.params.id);
-    updateActivitySockets(activityChange);
+    const { model, activityChanges } = await RootUserPermission.deleteModel(req.user!, req.params.id);
+    const activityNotifications = applyActivityChanges(activityChanges);
 
     res.notifications = [
         {
@@ -71,7 +71,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
             message: { type: RecordType.UserPermission, id: model.id },
             to: [model.userId, IoRoom.ADMIN]
         },
-        ...activityAccessNotifications(activityChange)
+        ...activityNotifications
     ];
     res.json(model);
 };

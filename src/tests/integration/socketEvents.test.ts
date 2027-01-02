@@ -2,10 +2,9 @@ import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '../../auth.js';
 import { Role } from '../../models/User.js';
-import { streamRoomOf } from '../../routes/event-handlers/streamUpdate.handler.js';
-import { liveRoomOf, senderRoomOf } from '../../routes/liveChannel.js';
 import { roomSizes } from '../../routes/socketEvents.js';
 import { IoClientEvent } from '../../routes/socketEventTypes.js';
+import { liveRoomOf, senderRoomOf, streamRoomOf } from '../../routes/socketRooms.js';
 import { createTestStudentGroup, createTestUser } from './helpers.js';
 import { SocketServer, startSocketServer } from './socketServer.js';
 

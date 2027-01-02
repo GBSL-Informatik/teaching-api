@@ -1,43 +1,29 @@
 import { User } from '../../prisma/generated/client.js';
 import { LiveAccess } from '../helpers/accessPolicy.js';
-import { LiveLimits, LiveRole } from './socketEventTypes.js';
+import { LiveLimits, LiveParticipation, LiveRole } from './socketEventTypes.js';
+import { liveRoomOf, senderRoomOf } from './socketRooms.js';
 import type { IoNamespace, IoServer, IoSocket } from './socketTypes.js';
 
 /**
  * The live channel of an activity relays messages between its members and its hosts, see ARCHITECTURE.md.
  * Who takes part is held in socket rooms, so socket.io removes a socket on disconnect and counts the hosts.
- * The rooms are internal: JOIN_ROOM and LEAVE_ROOM reject them, and CONNECTED_CLIENTS leaves them out.
  */
-const ROLE_ROOM_SUFFIXES: Record<LiveRole, string> = { member: ':members', host: ':hosts' };
-/** members who may send to the hosts: a subset of the members room, left together with it */
-const SENDER_ROOM_SUFFIX = ':senders';
 
-export const liveRoomOf = (activityId: string, role: LiveRole) => `${activityId}${ROLE_ROOM_SUFFIXES[role]}`;
-export const senderRoomOf = (activityId: string) => `${activityId}${SENDER_ROOM_SUFFIX}`;
-
-/** Also for values that are not strings: JOIN_ROOM and LEAVE_ROOM get any value from clients */
-export const isLiveRoom = (room: unknown): boolean => {
-    if (typeof room !== 'string') {
-        return false;
-    }
-    return [...Object.values(ROLE_ROOM_SUFFIXES), SENDER_ROOM_SUFFIX].some((suffix) => room.endsWith(suffix));
-};
-
-/** The activity of a hosts room, `null` for other rooms */
-export const activityOfHostsRoom = (room: string): string | null => {
-    const suffix = ROLE_ROOM_SUFFIXES.host;
-    return room.endsWith(suffix) ? room.slice(0, -suffix.length) : null;
-};
+export const LIVE_LIMITS: LiveLimits = { messagesPerSecond: 50, maxMessageBytes: 256 * 1024 };
 
 /** The ids of the sockets in a room. The in-memory adapter holds all sockets: the api runs as one instance. */
 export const socketIdsIn = (nsp: IoNamespace, room: string): string[] => {
     return [...(nsp.adapter.rooms.get(room) ?? [])];
 };
 
-interface Participation {
-    limits: LiveLimits;
-    isWithinRateLimit: () => boolean;
-}
+export const isValidParticipation = (
+    participation?: Partial<LiveParticipation> | null
+): participation is LiveParticipation => {
+    return (
+        typeof participation?.activityId === 'string' &&
+        (participation.as === 'member' || participation.as === 'host')
+    );
+};
 
 /** A join whose access check is running: what happens meanwhile is noted here. */
 interface JoinRequest {
@@ -50,11 +36,10 @@ interface JoinRequest {
 
 const joinRequests = new Set<JoinRequest>();
 
-/**
- * The participations of a socket per activity it joined, kept after leaving: leaving and joining again must not
- * reset the rate. Who may send is decided by the rooms.
- */
-const participationsOf = new WeakMap<IoSocket, Map<string, Participation>>();
+type RateLimit = () => boolean;
+
+/** Per socket and activity it joined, kept after leaving: leaving and joining again must not reset the rate. */
+const rateLimits = new WeakMap<IoSocket, Map<string, RateLimit>>();
 
 /** Every request must be ended with `endJoinRequest` */
 export const startJoinRequest = (socket: IoSocket, activityId: string, role: LiveRole): JoinRequest => {
@@ -67,26 +52,17 @@ export const endJoinRequest = (request: JoinRequest) => {
     joinRequests.delete(request);
 };
 
-/** Joining again keeps the limits and the rate of the socket, and sets who may send anew. */
-export const join = (
-    socket: IoSocket,
-    activityId: string,
-    role: LiveRole,
-    access: LiveAccess,
-    limits: LiveLimits
-): Participation => {
-    const participations = participationsOf.get(socket) ?? new Map<string, Participation>();
-    participationsOf.set(socket, participations);
-    const participation = participations.get(activityId) ?? {
-        limits: limits,
-        isWithinRateLimit: createRateLimit(limits.messagesPerSecond)
-    };
-    participations.set(activityId, participation);
+/** Joining again keeps the rate of the socket, and sets who may send anew. */
+export const join = (socket: IoSocket, activityId: string, role: LiveRole, access: LiveAccess) => {
+    const limitsOfSocket = rateLimits.get(socket) ?? new Map<string, RateLimit>();
+    rateLimits.set(socket, limitsOfSocket);
+    if (!limitsOfSocket.has(activityId)) {
+        limitsOfSocket.set(activityId, createRateLimit(LIVE_LIMITS.messagesPerSecond));
+    }
     socket.join(liveRoomOf(activityId, role));
     if (role === 'member') {
         setSender(socket, activityId, access.sender);
     }
-    return participation;
 };
 
 /** Also cancels a join of this role whose access check is running */
@@ -100,13 +76,13 @@ export const leave = (socket: IoSocket, activityId: string, role: LiveRole) => {
     }
 };
 
-/** `undefined` if the socket never joined the activity */
-export const participationOf = (socket: IoSocket, activityId: string): Participation | undefined => {
-    return participationsOf.get(socket)?.get(activityId);
+/** Counts a message of the socket, `false` if it exceeds the rate or the socket never joined the activity */
+export const isWithinRateLimit = (socket: IoSocket, activityId: string): boolean => {
+    return rateLimits.get(socket)?.get(activityId)?.() ?? false;
 };
 
 export const countHosts = (nsp: IoNamespace, activityId: string): number => {
-    return nsp.adapter.rooms.get(liveRoomOf(activityId, 'host'))?.size ?? 0;
+    return socketIdsIn(nsp, liveRoomOf(activityId, 'host')).length;
 };
 
 /**
@@ -146,9 +122,9 @@ const setSender = (socket: IoSocket, activityId: string, isSender: boolean) => {
     }
 };
 
-const createRateLimit = (maxPerSecond: number) => {
+const createRateLimit = (maxPerSecond: number): RateLimit => {
     let recentCalls: number[] = [];
-    return (): boolean => {
+    return () => {
         const now = performance.now();
         recentCalls = recentCalls.filter((calledAt) => now - calledAt < 1000);
         if (recentCalls.length >= maxPerSecond) {

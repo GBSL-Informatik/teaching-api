@@ -1,4 +1,3 @@
-import { User } from '../../../prisma/generated/client.js';
 import { StreamableGroupUserCacheStore } from '../../models/StudentGroup.js';
 import Logger from '../../utils/logger.js';
 import {
@@ -8,34 +7,24 @@ import {
     IoEvent,
     StreamedDynamicDocument
 } from '../socketEventTypes.js';
-import type { IoSocket } from '../socketTypes.js';
+import { streamRoomOf } from '../socketRooms.js';
+import type { IoSocket, SocketHandler } from '../socketTypes.js';
 
-const onStreamUpdate: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.STREAM_UPDATE] =
-    (user, socket) => (payload) => {
-        if (
-            !isValidStreamUpdate(payload) ||
-            !StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)
-        ) {
-            return;
-        }
-        relay(socket, payload);
-    };
+const onStreamUpdate: SocketHandler<IoClientEvent.STREAM_UPDATE> = (user, socket) => (payload) => {
+    if (!isValidStreamUpdate(payload) || !StreamableGroupUserCacheStore.get(payload.roomId)?.has(user.id)) {
+        return;
+    }
+    relay(socket, payload);
+};
 
 type StreamListener = ClientToServerEvents[IoClientEvent.STREAM_UPDATE];
-
-/**
- * Sockets in this socket room may stream to the room `roomId`. Adding or removing them starts or stops
- * their stream while they keep receiving, e.g. when a member's write access changes.
- */
-const STREAM_ROOM_SUFFIX = ':stream';
-export const streamRoomOf = (roomId: string) => `${roomId}${STREAM_ROOM_SUFFIX}`;
-export const isStreamRoom = (room: string) => room.endsWith(STREAM_ROOM_SUFFIX);
 
 const dynamicRoomStreams = new WeakMap<IoSocket, Map<string, StreamListener>>();
 
 /**
  * Relays STREAM_UPDATEs of the socket to a dynamic room (e.g. a text message room) where no
- * shared student group is available, while the socket is in the room's stream room.
+ * shared student group is available, while the socket is in the room's stream room. Adding or removing the socket
+ * there starts or stops its stream while it keeps receiving, e.g. when a member's write access changes.
  * Joining the room again keeps the single listener and sets the stream room anew.
  */
 export const startDynamicRoomStream = (socket: IoSocket, roomId: string, canStream: boolean) => {

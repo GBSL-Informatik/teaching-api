@@ -5,9 +5,9 @@ import DocumentRoot from '../../models/DocumentRoot.js';
 import StudentGroup from '../../models/StudentGroup.js';
 import User, { Role } from '../../models/User.js';
 import Logger from '../../utils/logger.js';
-import { isLiveRoom } from '../liveChannel.js';
-import { ClientToServerEvents, IoClientEvent } from '../socketEventTypes.js';
-import type { IoSocket } from '../socketTypes.js';
+import { IoClientEvent } from '../socketEventTypes.js';
+import { isInternalRoom } from '../socketRooms.js';
+import type { SocketHandler } from '../socketTypes.js';
 import { startDynamicRoomStream } from './streamUpdate.handler.js';
 
 interface RoomAccess {
@@ -17,27 +17,26 @@ interface RoomAccess {
 
 const NO_ACCESS: RoomAccess = { canJoin: false, canStream: false };
 
-const onJoinRoom: (user: DbUser, socket: IoSocket) => ClientToServerEvents[IoClientEvent.JOIN_ROOM] =
-    (user, socket) => async (roomId: string, callback: (joined: boolean) => void) => {
-        if (typeof callback !== 'function') {
-            return;
-        }
-        // admins may join any room, but the live rooms only through LIVE_JOIN
-        if (isLiveRoom(roomId)) {
-            return callback(false);
-        }
-        const access = await getRoomAccess(user, roomId).catch((error) => {
-            Logger.error(`Error checking access to room ${roomId}: ${error}`);
-            return NO_ACCESS;
-        });
-        if (!access.canJoin) {
-            return callback(false);
-        }
-        socket.join(roomId);
-        // also without write access: the stream starts once the socket joins the stream room
-        startDynamicRoomStream(socket, roomId, access.canStream);
-        callback(true);
-    };
+const onJoinRoom: SocketHandler<IoClientEvent.JOIN_ROOM> = (user, socket) => async (roomId, callback) => {
+    if (typeof callback !== 'function') {
+        return;
+    }
+    // admins may join any other room
+    if (isInternalRoom(roomId)) {
+        return callback(false);
+    }
+    const access = await getRoomAccess(user, roomId).catch((error) => {
+        Logger.error(`Error checking access to room ${roomId}: ${error}`);
+        return NO_ACCESS;
+    });
+    if (!access.canJoin) {
+        return callback(false);
+    }
+    socket.join(roomId);
+    // also without write access: the stream starts once the socket joins the stream room
+    startDynamicRoomStream(socket, roomId, access.canStream);
+    callback(true);
+};
 
 /**
  * One rule per kind of room, see https://github.com/GBSL-Informatik/teaching-api/issues/72

@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { Access } from '../../prisma/generated/client.js';
-import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
+import { applyActivityChanges } from '../helpers/activityEvents.js';
 import RootGroupPermission from '../models/RootGroupPermission.js';
 import { IoEvent, RecordType } from '../routes/socketEventTypes.js';
 import { HTTP400Error } from '../utils/errors/Errors.js';
@@ -16,13 +16,13 @@ export const create: RequestHandler<
         throw new HTTP400Error('Missing documentRootId, groupId or access');
     }
 
-    const { model, activityChange, isNew } = await RootGroupPermission.createModel(
+    const { model, activityChanges, isNew } = await RootGroupPermission.createModel(
         req.user!,
         documentRootId,
         groupId,
         access
     );
-    updateActivitySockets(activityChange);
+    const activityNotifications = applyActivityChanges(activityChanges);
 
     res.notifications = [
         {
@@ -30,18 +30,18 @@ export const create: RequestHandler<
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
         },
-        ...activityAccessNotifications(activityChange)
+        ...activityNotifications
     ];
     res.status(200).json(model);
 };
 
 export const update: RequestHandler<{ id: string }, any, { access: Access }> = async (req, res, next) => {
-    const { model, activityChange } = await RootGroupPermission.updateModel(
+    const { model, activityChanges } = await RootGroupPermission.updateModel(
         req.user!,
         req.params.id,
         req.body.access
     );
-    updateActivitySockets(activityChange);
+    const activityNotifications = applyActivityChanges(activityChanges);
 
     res.notifications = [
         {
@@ -49,14 +49,14 @@ export const update: RequestHandler<{ id: string }, any, { access: Access }> = a
             message: { type: RecordType.GroupPermission, record: model },
             to: model.groupId
         },
-        ...activityAccessNotifications(activityChange)
+        ...activityNotifications
     ];
     res.status(200).send(model);
 };
 
 export const destroy: RequestHandler<{ id: string }> = async (req, res, next) => {
-    const { model, activityChange } = await RootGroupPermission.deleteModel(req.user!, req.params.id);
-    updateActivitySockets(activityChange);
+    const { model, activityChanges } = await RootGroupPermission.deleteModel(req.user!, req.params.id);
+    const activityNotifications = applyActivityChanges(activityChanges);
 
     res.notifications = [
         {
@@ -64,7 +64,7 @@ export const destroy: RequestHandler<{ id: string }> = async (req, res, next) =>
             message: { type: RecordType.GroupPermission, id: model.id },
             to: model.groupId
         },
-        ...activityAccessNotifications(activityChange)
+        ...activityNotifications
     ];
     res.json(model);
 };

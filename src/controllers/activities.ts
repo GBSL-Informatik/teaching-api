@@ -45,10 +45,10 @@ export const create: RequestHandler<any, any, CreateConfig> = async (req, res, n
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const { model, activityChange } = await Activity.updateModel(req.user!, req.params.id, req.body);
-    updateActivitySockets(activityChange);
+    const { model, activityChanges } = await Activity.updateModel(req.user!, req.params.id, req.body);
+    activityChanges.forEach(updateActivitySockets);
 
-    res.notifications = activityUpdateNotifications(activityChange);
+    res.notifications = activityChanges.flatMap(activityUpdateNotifications);
     res.json(model);
 };
 

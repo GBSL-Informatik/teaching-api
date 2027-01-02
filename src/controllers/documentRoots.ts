@@ -1,11 +1,11 @@
 import { RequestHandler } from 'express';
-import { activityAccessNotifications, updateActivitySockets } from '../helpers/activityEvents.js';
+import { applyActivityChanges } from '../helpers/activityEvents.js';
 import readerRooms from '../helpers/readerRooms.js';
 import Document from '../models/Document.js';
 import DocumentRoot, { Config as CreateConfig, UpdateConfig } from '../models/DocumentRoot.js';
 import { hasElevatedAccess } from '../models/User.js';
 import { ChangedRecord, IoEvent, RecordType } from '../routes/socketEventTypes.js';
-import { IoRoom } from '../routes/socketEvents.js';
+import { IoRoom } from '../routes/socketRooms.js';
 import { HTTP400Error, HTTP403Error, HTTP404Error } from '../utils/errors/Errors.js';
 
 export const findMultipleFor: RequestHandler<
@@ -90,11 +90,10 @@ export const create: RequestHandler<{ id: string }, any, CreateConfig | undefine
 };
 
 export const update: RequestHandler<{ id: string }, any, UpdateConfig> = async (req, res, next) => {
-    const { model, activityChange } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
-    updateActivitySockets(activityChange);
+    const { model, activityChanges } = await DocumentRoot.updateModel(req.user!, req.params.id, req.body);
 
-    if (activityChange) {
-        res.notifications = activityAccessNotifications(activityChange);
+    if (activityChanges.length > 0) {
+        res.notifications = applyActivityChanges(activityChanges);
         return res.status(204).send();
     }
 

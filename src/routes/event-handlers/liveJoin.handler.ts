@@ -1,21 +1,23 @@
 import { User } from '../../../prisma/generated/client.js';
 import Activity from '../../models/Activity.js';
 import Logger from '../../utils/logger.js';
-import { countHosts, endJoinRequest, join, startJoinRequest } from '../liveChannel.js';
 import {
-    ClientToServerEvents,
-    IoClientEvent,
-    LiveJoinResult,
-    LiveParticipation
-} from '../socketEventTypes.js';
-import type { IoSocket } from '../socketTypes.js';
+    countHosts,
+    endJoinRequest,
+    isValidParticipation,
+    join,
+    LIVE_LIMITS,
+    startJoinRequest
+} from '../liveChannel.js';
+import { IoClientEvent, LiveJoinResult, LiveParticipation } from '../socketEventTypes.js';
+import type { IoSocket, SocketHandler } from '../socketTypes.js';
 
 const NOT_JOINED: LiveJoinResult = { ok: false };
 
 /** a change of access during each check is unlikely, so this is only a guard against checking forever */
 const MAX_ACCESS_CHECKS = 3;
 
-const onLiveJoin: (user: User, socket: IoSocket) => ClientToServerEvents[IoClientEvent.LIVE_JOIN] =
+const onLiveJoin: SocketHandler<IoClientEvent.LIVE_JOIN> =
     (user, socket) => async (participation, callback) => {
         if (typeof callback !== 'function') {
             return;
@@ -54,22 +56,13 @@ const joinIfAllowed = async (
             if (!access?.live[as]) {
                 return NOT_JOINED;
             }
-            const { limits } = join(socket, activityId, as, access.live, access.liveLimits);
-            return { ok: true, hosts: countHosts(socket.nsp, activityId), limits: limits };
+            join(socket, activityId, as, access.live);
+            return { ok: true, hosts: countHosts(socket.nsp, activityId), limits: LIVE_LIMITS };
         }
         return NOT_JOINED;
     } finally {
         endJoinRequest(request);
     }
-};
-
-export const isValidParticipation = (
-    participation?: Partial<LiveParticipation> | null
-): participation is LiveParticipation => {
-    return (
-        typeof participation?.activityId === 'string' &&
-        (participation.as === 'member' || participation.as === 'host')
-    );
 };
 
 export default onLiveJoin;

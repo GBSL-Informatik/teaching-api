@@ -25,9 +25,10 @@ The API is an [Express 5](https://expressjs.com/) application. Data is stored in
     ├── routes
     │   ├── event-handlers  - handlers for client-initiated socket events
     │   ├── authConfig.ts   - access matrix: minimal role per path and method
-    │   ├── liveChannel.ts  - the live channel of activities: its socket rooms and the state of each socket
+    │   ├── liveChannel.ts  - the live channel of activities: who takes part, the limits and the access changes
     │   ├── router.ts       - all REST routes
-    │   └── socketEvent*.ts - socket rooms, event types and the socket connection handling
+    │   ├── socketRooms.ts  - the names of the socket rooms
+    │   └── socketEvent*.ts - event types and the socket connection handling
     ├── tests/integration   - Vitest + supertest integration tests
     ├── types               - global type augmentations (e.g. `req.user`, `res.notifications`)
     ├── utils               - logger, http errors, caches and CORS origin configuration

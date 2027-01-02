@@ -11,18 +11,11 @@ import onLeaveRoom from './event-handlers/leaveRoom.handler.js';
 import onLiveJoin from './event-handlers/liveJoin.handler.js';
 import onLiveLeave from './event-handlers/liveLeave.handler.js';
 import onLiveSend from './event-handlers/liveSend.handler.js';
-import onStreamUpdate, { isStreamRoom } from './event-handlers/streamUpdate.handler.js';
-import { activityOfHostsRoom, countHosts, isLiveRoom, liveRoomOf } from './liveChannel.js';
+import onStreamUpdate from './event-handlers/streamUpdate.handler.js';
+import { countHosts } from './liveChannel.js';
 import { IoClientEvent, IoEvent } from './socketEventTypes.js';
+import { activityOfHostsRoom, IoRoom, isInternalRoom, liveRoomOf } from './socketRooms.js';
 import type { IoServer } from './socketTypes.js';
-
-export enum IoRoom {
-    ADMIN = 'admin',
-    ALL = 'all'
-}
-
-/** stream and live rooms mark what a socket may do in an activity, their size is of no interest to admins */
-const isInternalRoom = (room: string) => isStreamRoom(room) || isLiveRoom(room);
 
 /** The socket rooms with the number of their sockets, without the internal rooms */
 export const roomSizes = (rooms: Map<string, Set<string>>): [string, number][] => {
@@ -92,26 +85,23 @@ const EventRouter = (io: IoServer) => {
         });
     };
 
-    io.of('/').adapter.on('join-room', (room, id) => {
-        if (isInternalRoom(room)) {
-            return notifyLiveHosts(room);
-        }
+    const notifyRoomSize = (room: string) => {
         const size = io.sockets.adapter.rooms.get(room)?.size || 0;
         io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
             rooms: [[room, size]],
             type: 'update'
         });
-    });
-    io.of('/').adapter.on('leave-room', (room, id) => {
+    };
+
+    const onRoomChange = (room: string) => {
         if (isInternalRoom(room)) {
             return notifyLiveHosts(room);
         }
-        const size = io.sockets.adapter.rooms.get(room)?.size || 0;
-        io.to([room, IoRoom.ADMIN]).emit(IoEvent.CONNECTED_CLIENTS, {
-            rooms: [[room, size]],
-            type: 'update'
-        });
-    });
+        notifyRoomSize(room);
+    };
+
+    io.of('/').adapter.on('join-room', onRoomChange);
+    io.of('/').adapter.on('leave-room', onRoomChange);
 };
 
 export default EventRouter;

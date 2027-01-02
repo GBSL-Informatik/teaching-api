@@ -172,6 +172,18 @@ function User(db: PrismaClient['user']) {
             return !!administratedUser;
         },
 
+        /** Which of these users are in a group the actor administrates, for admins all of them */
+        async findAdministratedIds(actor: DbUser, userIds: string[]): Promise<string[]> {
+            if (actor.role === Role.ADMIN) {
+                return userIds;
+            }
+            const users = await db.findMany({
+                where: { id: { in: userIds }, ...whereStudentGroupAccess(actor.id, true) },
+                select: { id: true }
+            });
+            return users.map((user) => user.id);
+        },
+
         async setRole(actor: DbUser, userId: string, role: Role): Promise<ApiUser> {
             if (!hasElevatedAccess(actor.role)) {
                 throw new HTTP403Error('Not authorized');
