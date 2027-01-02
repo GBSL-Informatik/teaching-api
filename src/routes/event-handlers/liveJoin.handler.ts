@@ -1,7 +1,7 @@
 import { User } from '../../../prisma/generated/client.js';
 import Activity from '../../models/Activity.js';
 import Logger from '../../utils/logger.js';
-import { accessChangedSince, countHosts, isCancelled, join, requestJoin } from '../liveChannel.js';
+import { countHosts, endJoinRequest, join, startJoinRequest } from '../liveChannel.js';
 import {
     ClientToServerEvents,
     IoClientEvent,
@@ -30,28 +30,37 @@ const onLiveJoin: (user: User, socket: IoSocket) => ClientToServerEvents[IoClien
         callback(result);
     };
 
-/** Checks again if the access changed during the check: the socket must not join with an access it lost. */
+/**
+ * Checks again if the access changed during the check: the socket must not join with an access it lost.
+ * A leave or a disconnect during the check wins over the join.
+ */
 const joinIfAllowed = async (
     user: User,
     socket: IoSocket,
     { activityId, as }: LiveParticipation
 ): Promise<LiveJoinResult> => {
-    for (let check = 0; check < MAX_ACCESS_CHECKS; check++) {
-        const request = requestJoin(socket, activityId, as);
-        const access = await Activity.findAccess(user, activityId);
-        if (isCancelled(socket, activityId, as, request)) {
-            return NOT_JOINED;
+    const request = startJoinRequest(socket, activityId, as);
+    try {
+        for (let check = 0; check < MAX_ACCESS_CHECKS; check++) {
+            request.hasAccessChanged = false;
+            const access = await Activity.findAccess(user, activityId);
+            // socket.io also ignores `join` after a disconnect, but does not document it
+            if (request.isCancelled || !socket.connected) {
+                return NOT_JOINED;
+            }
+            if (request.hasAccessChanged) {
+                continue;
+            }
+            if (!access?.live[as]) {
+                return NOT_JOINED;
+            }
+            const { limits } = join(socket, activityId, as, access.live, access.liveLimits);
+            return { ok: true, hosts: countHosts(socket.nsp, activityId), limits: limits };
         }
-        if (accessChangedSince(request)) {
-            continue;
-        }
-        if (!access?.live[as]) {
-            return NOT_JOINED;
-        }
-        const { limits } = join(socket, activityId, as, access.live, access.liveLimits);
-        return { ok: true, hosts: countHosts(socket.nsp, activityId), limits: limits };
+        return NOT_JOINED;
+    } finally {
+        endJoinRequest(request);
     }
-    return NOT_JOINED;
 };
 
 export const isValidParticipation = (

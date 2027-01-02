@@ -39,49 +39,32 @@ interface Participation {
     isWithinRateLimit: () => boolean;
 }
 
-/** A join whose access check is running, see `requestJoin` */
-export interface JoinRequest {
-    leaves: number;
-    accessChanges: number;
+/** A join whose access check is running: what happens meanwhile is noted here. */
+interface JoinRequest {
+    socket: IoSocket;
+    activityId: string;
+    role: LiveRole;
+    isCancelled: boolean;
+    hasAccessChanged: boolean;
 }
 
-interface SocketState {
-    /**
-     * per activity the socket joined, kept after leaving: leaving and joining again must not reset the rate.
-     * Who may send is decided by the rooms.
-     */
-    participations: Map<string, Participation>;
-    /** per activity and role: how often the socket left it, so a join that was checking meanwhile does not join */
-    leaves: Map<string, number>;
-}
+const joinRequests = new Set<JoinRequest>();
 
-const socketStates = new WeakMap<IoSocket, SocketState>();
+/**
+ * The participations of a socket per activity it joined, kept after leaving: leaving and joining again must not
+ * reset the rate. Who may send is decided by the rooms.
+ */
+const participationsOf = new WeakMap<IoSocket, Map<string, Participation>>();
 
-/** counts the access changes of all activities, so a join that was checking meanwhile checks again */
-let accessChanges = 0;
-
-const stateOf = (socket: IoSocket): SocketState => {
-    const state = socketStates.get(socket) ?? { participations: new Map(), leaves: new Map() };
-    socketStates.set(socket, state);
-    return state;
+/** Every request must be ended with `endJoinRequest` */
+export const startJoinRequest = (socket: IoSocket, activityId: string, role: LiveRole): JoinRequest => {
+    const request = { socket, activityId, role, isCancelled: false, hasAccessChanged: false };
+    joinRequests.add(request);
+    return request;
 };
 
-const leavesOf = (socket: IoSocket, activityId: string, role: LiveRole): number => {
-    return stateOf(socket).leaves.get(liveRoomOf(activityId, role)) ?? 0;
-};
-
-export const requestJoin = (socket: IoSocket, activityId: string, role: LiveRole): JoinRequest => {
-    return { leaves: leavesOf(socket, activityId, role), accessChanges: accessChanges };
-};
-
-/** A leave or a disconnect during the access check wins over the join */
-export const isCancelled = (socket: IoSocket, activityId: string, role: LiveRole, request: JoinRequest) => {
-    // socket.io also ignores `join` after a disconnect, but does not document it
-    return !socket.connected || leavesOf(socket, activityId, role) !== request.leaves;
-};
-
-export const accessChangedSince = (request: JoinRequest): boolean => {
-    return accessChanges !== request.accessChanges;
+export const endJoinRequest = (request: JoinRequest) => {
+    joinRequests.delete(request);
 };
 
 /** Joining again keeps the limits and the rate of the socket, and sets who may send anew. */
@@ -92,7 +75,8 @@ export const join = (
     access: LiveAccess,
     limits: LiveLimits
 ): Participation => {
-    const { participations } = stateOf(socket);
+    const participations = participationsOf.get(socket) ?? new Map<string, Participation>();
+    participationsOf.set(socket, participations);
     const participation = participations.get(activityId) ?? {
         limits: limits,
         isWithinRateLimit: createRateLimit(limits.messagesPerSecond)
@@ -105,11 +89,12 @@ export const join = (
     return participation;
 };
 
+/** Also cancels a join of this role whose access check is running */
 export const leave = (socket: IoSocket, activityId: string, role: LiveRole) => {
-    const state = stateOf(socket);
-    const room = liveRoomOf(activityId, role);
-    state.leaves.set(room, (state.leaves.get(room) ?? 0) + 1);
-    socket.leave(room);
+    [...joinRequests]
+        .filter((r) => r.socket === socket && r.activityId === activityId && r.role === role)
+        .forEach((request) => (request.isCancelled = true));
+    socket.leave(liveRoomOf(activityId, role));
     if (role === 'member') {
         socket.leave(senderRoomOf(activityId));
     }
@@ -117,7 +102,7 @@ export const leave = (socket: IoSocket, activityId: string, role: LiveRole) => {
 
 /** `undefined` if the socket never joined the activity */
 export const participationOf = (socket: IoSocket, activityId: string): Participation | undefined => {
-    return socketStates.get(socket)?.participations.get(activityId);
+    return participationsOf.get(socket)?.get(activityId);
 };
 
 export const countHosts = (nsp: IoNamespace, activityId: string): number => {
@@ -130,7 +115,9 @@ export const countHosts = (nsp: IoNamespace, activityId: string): number => {
  * who keep their role, or lose it in the same change, still receive LIVE_HOSTS.
  */
 export const updateLiveRolesIn = (io: IoServer, activityId: string, accessOf: (user: User) => LiveAccess) => {
-    accessChanges += 1;
+    [...joinRequests]
+        .filter((request) => request.activityId === activityId)
+        .forEach((request) => (request.hasAccessChanged = true));
     const nsp = io.of('/');
     const accessIn = (role: LiveRole) => {
         return socketIdsIn(nsp, liveRoomOf(activityId, role)).flatMap((socketId) => {
