@@ -1,10 +1,12 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Access } from '../../../prisma/generated/enums.js';
 import app from '../../app.js';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
+import { IoEvent } from '../../routes/socketEventTypes.js';
+import { notify } from '../../socketIoServer.js';
 import { API_URL, agentAs, createTestUser } from './helpers.js';
 
 describe('Users (integration)', () => {
@@ -167,5 +169,25 @@ describe('Users (integration)', () => {
             .send({ documentRootIds: [randomUUID()] });
 
         expect(res.status).toBe(403);
+    });
+});
+
+describe('PUT /users/:id', () => {
+    it.each<[string, Role, boolean]>([
+        ['another role', Role.TEACHER, true],
+        ['the same role', Role.STUDENT, false]
+    ])('reloads the pages of a user updated with %s', async (_name, role, reloads) => {
+        const admin = await createTestUser(Role.ADMIN);
+        const student = await createTestUser(Role.STUDENT);
+
+        const res = await agentAs(admin.id)
+            .put(`${API_URL}/users/${student.id}`)
+            .send({ data: { role, firstName: 'Renamed' } });
+
+        expect(res.status).toBe(200);
+        const reload = { event: IoEvent.ACTION, message: { type: 'nav-reload' }, to: [student.id] };
+        expect(vi.mocked(notify).mock.calls.map(([notification]) => notification)).toEqual(
+            reloads ? [reload] : []
+        );
     });
 });

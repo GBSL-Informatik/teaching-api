@@ -2,12 +2,11 @@ import { randomUUID } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { Role } from '../../models/User.js';
 import prisma from '../../prisma.js';
+import { IoEvent } from '../../routes/socketEventTypes.js';
+import { notify } from '../../socketIoServer.js';
 import { createTestStudentGroup, createTestUser } from './helpers.js';
 
-/**
- * ./setup.ts mocks the auth module for all other tests, but the before-hook of
- * /admin/set-user-password only runs in the real better-auth instance.
- */
+/** ./setup.ts mocks the auth module for all other tests, but its hooks only run in the real better-auth instance. */
 const { auth } = await vi.importActual<typeof import('../../auth.js')>('../../auth.js');
 
 const PASSWORD = 'a-secure-password';
@@ -89,5 +88,47 @@ describe('better-auth /admin/set-user-password', () => {
 
         expect(result.status).toBe(true);
         expect(await credentialPassword(teacher.id)).not.toBe('hash');
+    });
+});
+
+/** The users whose pages were told to reload */
+const reloadedUserIds = () => {
+    return vi
+        .mocked(notify)
+        .mock.calls.map(([notification]) => notification)
+        .filter((n) => n.event === IoEvent.ACTION)
+        .flatMap((n) => n.to);
+};
+
+describe('better-auth reloads', () => {
+    it('reloads the pages of a user whose role an admin sets', async () => {
+        const { headers } = await signInAs(Role.ADMIN);
+        const student = await createTestUser(Role.STUDENT);
+
+        await auth.api.setRole({ body: { userId: student.id, role: Role.TEACHER }, headers });
+
+        expect(reloadedUserIds()).toEqual([student.id]);
+    });
+
+    it('reloads nothing when the role change is rejected', async () => {
+        const { headers } = await signInAs(Role.TEACHER);
+        const student = await createTestUser(Role.STUDENT);
+
+        await expect(
+            auth.api.setRole({ body: { userId: student.id, role: Role.TEACHER }, headers })
+        ).rejects.toMatchObject({ status: 'FORBIDDEN' });
+        expect(reloadedUserIds()).toEqual([]);
+    });
+
+    it.each<[string, object, boolean]>([
+        ['with a role', { role: Role.TEACHER }, true],
+        ['without a role', { name: 'Renamed' }, false]
+    ])('reloads the pages of a user updated %s', async (_name, data, reloads) => {
+        const { headers } = await signInAs(Role.ADMIN);
+        const student = await createTestUser(Role.STUDENT);
+
+        await auth.api.adminUpdateUser({ body: { userId: student.id, data }, headers });
+
+        expect(reloadedUserIds()).toEqual(reloads ? [student.id] : []);
     });
 });

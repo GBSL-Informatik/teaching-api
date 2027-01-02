@@ -82,7 +82,11 @@ function User(db: PrismaClient['user']) {
                 .then(prepareUser);
         },
 
-        async updateModel(actor: DbUser, id: string, data: Partial<DbUser>): Promise<ApiUser> {
+        async updateModel(
+            actor: DbUser,
+            id: string,
+            data: Partial<DbUser>
+        ): Promise<{ model: ApiUser; roleChanged: boolean }> {
             const record = await db.findUnique({ where: { id: id } });
             if (!record) {
                 throw new HTTP404Error('User not found');
@@ -91,21 +95,21 @@ function User(db: PrismaClient['user']) {
             if (!(record.id === actor.id || elevatedAccess)) {
                 throw new HTTP403Error('Not authorized');
             }
-            if (data.role && data.role !== record.role) {
+            const roleChanged = !!data.role && data.role !== record.role;
+            if (roleChanged) {
                 await this.setRole(actor, id, data.role as Role);
             }
             /** remove fields not updatable*/
             const sanitized = getData(data, false, record.id === actor.id ? false : elevatedAccess);
-            return db
-                .update({
-                    where: { id: id },
-                    data: sanitized,
-                    include: {
-                        accounts: { select: { providerId: true } },
-                        sessions: { take: 1, orderBy: { createdAt: 'desc' } }
-                    }
-                })
-                .then((u) => prepareUser(u)!);
+            const model = await db.update({
+                where: { id: id },
+                data: sanitized,
+                include: {
+                    accounts: { select: { providerId: true } },
+                    sessions: { take: 1, orderBy: { createdAt: 'desc' } }
+                }
+            });
+            return { model: prepareUser(model)!, roleChanged: roleChanged };
         },
 
         async all(actor: DbUser): Promise<ApiUser[]> {

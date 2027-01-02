@@ -94,12 +94,21 @@ interface NotificationChangedDocument extends NotificationBase {
     event: IoEvent.CHANGED_DOCUMENT;
     message: ChangedDocument;
 }
+/** The only action the server sends itself, as the frontend's `ActionNavigationReload` */
+interface ReloadAction {
+    type: 'nav-reload';
+}
+interface NotificationAction extends NotificationBase {
+    event: IoEvent.ACTION;
+    message: ReloadAction;
+}
 
 export type Notification =
     | NotificationNewRecord
     | NotificationChangedRecord
     | NotificationDeletedRecord
-    | NotificationChangedDocument;
+    | NotificationChangedDocument
+    | NotificationAction;
 
 /**
  * client side initiated events
